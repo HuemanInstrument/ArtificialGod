@@ -12,7 +12,8 @@
         }
 
         :root {
-            --panel-w: 300px;           /* contents panel width on a computer */
+            color-scheme: dark;         /* dark browser parts everywhere */
+            --panel-w: 600px;           /* contents panel width on a computer (was 300) */
             --player-w: 384px;          /* video width on a computer */
             --player-h: 216px;          /* video height on a computer (YouTube needs at least 200) */
             --phone-player-h: clamp(200px, min(56.25vw, 28vh), 240px);  /* video height on a phone (200 when turned sideways) */
@@ -83,8 +84,7 @@
             position: relative;
             margin-bottom: 28px;
             padding: 20px 20px 10px;
-            border: var(--line);
-            background-color: rgba(0, 0, 0, 0.85);
+            background-color: rgba(0, 0, 0, 0.95);
             scroll-margin-top: 56px;
         }
 
@@ -146,11 +146,25 @@
             border: 0;
         }
 
-        /* Contents arrow, always at the top left */
+        /* Contents arrow with the word CONTENTS next to it, always at the top left */
         .contents-toggle {
             position: fixed;
             top: 10px;
             left: 10px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0;
+            background: none;
+            border: 0;
+            color: #fff;
+            font-family: Verdana, Tahoma, sans-serif;
+            cursor: pointer;
+            z-index: 1900;
+        }
+
+        .toggle-arrow {
             width: 30px;
             height: 30px;
             display: flex;
@@ -158,8 +172,12 @@
             justify-content: center;
             background: #000;
             border: var(--line);
-            cursor: pointer;
-            z-index: 1900;
+        }
+
+        .toggle-label {
+            font-size: 10px;
+            letter-spacing: 3px;
+            text-shadow: 0 0 4px #000, 0 0 2px #000;
         }
 
         .contents-toggle svg {
@@ -180,7 +198,7 @@
             bottom: 0;
             width: var(--panel-w);
             padding: 50px 0 24px;
-            background-color: rgba(0, 0, 0, 0.88);
+            background-color: rgba(0, 0, 0, 0.7);
             border-right: var(--line);
             overflow-y: auto;
             overscroll-behavior: contain;
@@ -197,13 +215,53 @@
             transition: transform 0.25s, visibility 0s;
         }
 
-        .contents-heading {
-            position: absolute;
-            top: 19px;
-            left: 52px;
-            font-size: 10px;
-            letter-spacing: 3px;
-            opacity: 0.7;
+        /* Scrollbars: no background, just one white bar with a white arrow at the top and bottom */
+        ::-webkit-scrollbar {
+            width: 12px;
+            height: 12px;
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-track,
+        ::-webkit-scrollbar-corner {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            min-height: 30px;
+            background-color: #fff;
+            border: 4px solid transparent;
+            background-clip: padding-box;
+        }
+
+        ::-webkit-scrollbar-button:single-button {
+            display: block;
+            width: 12px;
+            height: 14px;
+            background-color: transparent;
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: 8px 8px;
+        }
+
+        ::-webkit-scrollbar-button:single-button:vertical:decrement {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 1 L7.5 6.5 H0.5 Z' fill='%23fff'/%3E%3C/svg%3E");
+        }
+
+        ::-webkit-scrollbar-button:single-button:vertical:increment {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 7 L7.5 1.5 H0.5 Z' fill='%23fff'/%3E%3C/svg%3E");
+        }
+
+        ::-webkit-scrollbar-button:horizontal {
+            display: none;
+        }
+
+        /* Firefox can't draw the arrows, so it gets the white bar with no background */
+        @supports not selector(::-webkit-scrollbar) {
+            * {
+                scrollbar-color: #fff transparent;
+                scrollbar-width: thin;
+            }
         }
 
         .contents-list {
@@ -290,19 +348,10 @@
             opacity: 0.5;
         }
 
-        /* Computer: contents on the left, video at the top right, posts in between */
+        /* Computer: posts always centered, contents panel over the left side, video at the bottom right */
         @media (min-width: 1160px) {
-            body {
-                padding-left: 56px;
-                padding-right: calc(var(--player-w) + var(--gap) * 2);
-            }
-
-            body.panel-open {
-                padding-left: calc(var(--panel-w) + var(--gap));
-            }
-
             .audio-player {
-                top: var(--gap);
+                bottom: var(--gap);
                 right: var(--gap);
                 width: var(--player-w);
                 height: var(--player-h);
@@ -329,7 +378,7 @@
 
             .contents-panel {
                 bottom: var(--phone-player-h);
-                width: min(86vw, 340px);
+                width: min(92vw, var(--panel-w));
                 border-bottom: var(--line);
             }
         }
@@ -357,12 +406,12 @@
 
     <!-- Contents panel (after the posts so the browser's search finds posts first) -->
     <nav class="contents-panel" id="contentsPanel" aria-label="Contents">
-        <div class="contents-heading">CONTENTS</div>
         <ol class="contents-list" id="contentsList"></ol>
     </nav>
 
-    <button class="contents-toggle" id="contentsToggle" aria-label="Contents" aria-controls="contentsPanel" aria-expanded="false">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8 H13 M9 4 L13 8 L9 12" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="square"/></svg>
+    <button class="contents-toggle" id="contentsToggle" aria-controls="contentsPanel" aria-expanded="false">
+        <span class="toggle-arrow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8 H13 M9 4 L13 8 L9 12" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="square"/></svg></span>
+        <span class="toggle-label">CONTENTS</span>
     </button>
 
     <canvas id="ghostCanvas"></canvas>
@@ -393,10 +442,6 @@
             contentsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
 
-        function cssPixels(name) {
-            return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
-        }
-
         setPanelOpen(isPanelOpen());
 
         contentsToggle.addEventListener('click', () => setPanelOpen(!isPanelOpen()));
@@ -417,7 +462,7 @@
         const langtonsCtx = langtonsCanvas.getContext('2d');
 
         const cellSize = 4;                // size of one cell in pixels (same as before)
-        const ANT_STEPS_PER_SECOND = 20;   // was 10
+        const ANT_STEPS_PER_SECOND = 40;   // was 20 (and 10 before that)
         const TITLE_MAX_FONT = 96;         // biggest the title letters get (was a fixed 32)
         let grid;                          // 1 = white cell, 0 = empty
         let ants = [];
@@ -444,13 +489,9 @@
 
             grid = new Uint8Array(gridWidth * gridHeight);
 
-            // Center the title in the open space between the contents panel and the video
-            let freeLeft = 0;
-            let freeRight = worldWidth;
-            if (isWide()) {
-                freeLeft = cssPixels('--panel-w') + cssPixels('--gap');
-                freeRight = worldWidth - (cssPixels('--player-w') + cssPixels('--gap') * 2);
-            }
+            // Center the title on the screen, the same as the posts
+            const freeLeft = 0;
+            const freeRight = worldWidth;
 
             langtonsCtx.clearRect(0, 0, langtonsCanvas.width, langtonsCanvas.height);
 
@@ -591,6 +632,11 @@
         const BG_BASE_COLOR = 'rgb(0, 0, 25)';
         const BG_SQUARE_COLOR = 'rgba(19, 0, 0, 1)';
 
+        // How many lenses (the bubbles that warp the background) can be on screen at once.
+        // They also drive the particles on the text.
+        const BG_MAX_LENSES = 5;     // was 3
+        const BG_LENS_GAP = 120;     // frames between new lenses (was 180)
+
         let vertices = [];
         let lenses = [];
         let gridSize = 25;
@@ -623,10 +669,11 @@
         }
 
         class Lens {
-            constructor() {
+            constructor(anywhere) {
                 this.radius = (Math.random() * 15 + 10) * 25;
                 this.x = Math.random() * canvas.width;
-                this.y = -this.radius;
+                // New lenses come in from the top; the first few start anywhere on screen
+                this.y = anywhere ? Math.random() * canvas.height : -this.radius;
                 this.speed = (Math.random() * 0.3 + 0.3);
                 this.drift = (Math.random() - 0.5) * 0.2;
             }
@@ -710,7 +757,7 @@
 
             lenses = lenses.filter(lens => lens.update());
 
-            if (time - lastLensTime > 180 && lenses.length < 3) {
+            if (time - lastLensTime > BG_LENS_GAP && lenses.length < BG_MAX_LENSES) {
                 if (Math.random() < 0.3) {
                     lenses.push(new Lens());
                     lastLensTime = time;
@@ -731,6 +778,10 @@
             }
         });
         resizeCanvas();
+
+        for (let i = 0; i < 3; i++) {
+            lenses.push(new Lens(true));
+        }
 
         for (let i = 0; i < 2; i++) {
             setTimeout(() => lenses.push(new Lens()), i * 2000);
@@ -1060,7 +1111,7 @@
         let youtubeApiReady = false;
         let postsReady = false;
         let musicWanted = true;     // turns false when the listener presses pause
-        let musicHasPlayed = false;
+        let soundOn = false;        // turns true at the visitor's first click, tap or key press
 
         window.onYouTubeIframeAPIReady = function () {
             youtubeApiReady = true;
@@ -1076,15 +1127,25 @@
                 videoId: currentVideoId,
                 playerVars: {
                     autoplay: 1,
+                    mute: 1,          // browsers only let a video start by itself if it starts muted
                     controls: 1,
                     playsinline: 1,
-                    rel: 0,
-                    modestbranding: 1
+                    rel: 0
                 },
                 events: {
                     onReady: () => {
                         playerReady = true;
-                        if (currentVideoId !== playerVideoId) applySong();
+                        if (soundOn) {
+                            player.unMute();
+                            player.setVolume(100);
+                        } else {
+                            player.mute();
+                        }
+                        if (currentVideoId !== playerVideoId) {
+                            applySong();
+                        } else {
+                            player.playVideo();
+                        }
                     },
                     onStateChange: onPlayerStateChange
                 }
@@ -1095,10 +1156,6 @@
             const states = YT.PlayerState;
             if (event.data === states.PLAYING) {
                 musicWanted = true;
-                if (!musicHasPlayed) {
-                    musicHasPlayed = true;
-                    stopKickListeners();
-                }
             } else if (event.data === states.PAUSED) {
                 musicWanted = false;
             } else if (event.data === states.ENDED) {
@@ -1124,23 +1181,28 @@
             }
         }
 
-        // Browsers only allow sound after the visitor clicks or presses a key on the page,
-        // so the first click or key press anywhere starts the music
-        const kickEvents = ['pointerdown', 'keydown'];
+        // The music starts muted as soon as the page loads, because browsers block sound
+        // until the visitor has clicked, tapped or pressed a key. The first click, tap or
+        // key press anywhere on the page turns the sound on.
+        const soundEvents = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
 
-        function kickMusic() {
-            if (!playerReady || !musicWanted) return;
-            const state = player.getPlayerState();
-            if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
-                player.playVideo();
+        function turnSoundOn() {
+            // Touch screens only count the end of a tap, so wait for an event the browser counts
+            if (navigator.userActivation && !navigator.userActivation.isActive) return;
+            soundOn = true;
+            soundEvents.forEach(type => window.removeEventListener(type, turnSoundOn, true));
+            if (!playerReady) return;    // the player turns its sound on when it's ready
+            player.unMute();
+            player.setVolume(100);
+            if (musicWanted) {
+                const state = player.getPlayerState();
+                if (state !== YT.PlayerState.PLAYING && state !== YT.PlayerState.BUFFERING) {
+                    player.playVideo();
+                }
             }
         }
 
-        function stopKickListeners() {
-            kickEvents.forEach(type => window.removeEventListener(type, kickMusic, true));
-        }
-
-        kickEvents.forEach(type => window.addEventListener(type, kickMusic, true));
+        soundEvents.forEach(type => window.addEventListener(type, turnSoundOn, true));
 
         const youtubeScript = document.createElement('script');
         youtubeScript.src = 'https://www.youtube.com/iframe_api';
@@ -1267,97 +1329,104 @@
         }
 
         // ========================================
-        // GHOST TEXT EFFECT
-        // Invisible bubbles, big and small, float up the screen. Text passing through a
-        // bubble leaves faint ghost copies of itself that trail and fade; the closer a word
-        // is to a bubble's center, the stronger its ghosts. The bubbles stay put relative
-        // to the screen like the background does, and the text scrolls through them.
+        // TEXT PARTICLE EFFECT
+        // The lenses that warp the background also act on the text. Every letter inside a
+        // lens throws off jittery particles in the shape of that letter, more of them the
+        // closer the letter is to the lens's center. The lenses themselves aren't drawn here.
         // ========================================
         const ghostCanvas = document.getElementById('ghostCanvas');
         const gctx = ghostCanvas.getContext('2d');
-        const GHOST_ALPHA = 0.28;                    // brightness of a word's ghost at a bubble's center (0 to 1)
-        const GHOST_OFFSET = 7;                      // how far ghosts drift from the word at a bubble's center, in pixels
-        const GHOST_TRAIL = [1, 0.55, 0.3, 0.15];    // brightness of each ghost copy, newest to oldest
-        const GHOST_TRAIL_STEP = 0.05;               // seconds between copies; while you scroll they trail behind the text
-        const GHOST_BIG_BUBBLES = 3;
-        const GHOST_SMALL_BUBBLES = 6;
-        const GHOST_MEASURE_BUDGET_MS = 5;
+        const PARTICLES_PER_LETTER = 9;              // particles per letter at a lens's center
+        const PARTICLE_JITTER = 3.5;                 // how far particles jump around their letter, in pixels
+        const PARTICLE_PUSH = 5;                     // extra push away from the lens's center, in pixels
+        const PARTICLE_ALPHAS = [0.25, 0.5, 0.85];   // particle brightness levels
+        const PARTICLE_MIN = 0.06;                   // letters with less lens strength than this get none
+        const MEASURE_BUDGET_MS = 5;
 
         let ghostWidth = 0;
         let ghostHeight = 0;
         let ghostScale = 1;
-        let lastGhostTime = 0;
-        const bubbles = [];
         const ghostBlocks = new Set();    // posts and list entries that are on screen
-        const wordCache = new Map();      // element -> measured words
+        const letterCache = new Map();    // element -> its letters and where they sit
         const measureJobs = new Map();    // element -> measuring in progress
-        const pageScrollHistory = [];     // recent page scroll positions, for the trails
-        const panelScrollHistory = [];    // recent contents panel scroll positions
-
-        function recordScroll(history, t, value) {
-            history.push({ t: t, v: value });
-            while (history.length > 2 && history[1].t < t - 0.5) history.shift();
-        }
-
-        function scrollAt(history, t) {
-            for (let i = history.length - 1; i >= 0; i--) {
-                if (history[i].t <= t) return history[i].v;
-            }
-            return history.length ? history[0].v : 0;
-        }
+        const glyphCache = new Map();     // font + letter -> points on that letter's shape
+        const offsetCache = new Map();    // font + word -> where each letter starts in the word
+        const glyphCanvas = document.createElement('canvas');
+        const glyphCtx = glyphCanvas.getContext('2d', { willReadFrequently: true });
 
         function resizeGhostCanvas() {
-            ghostScale = Math.min(window.devicePixelRatio || 1, 1.5);
+            ghostScale = Math.min(window.devicePixelRatio || 1, 2);
             ghostWidth = window.innerWidth;
             ghostHeight = window.innerHeight;
             ghostCanvas.width = Math.round(ghostWidth * ghostScale);
             ghostCanvas.height = Math.round(ghostHeight * ghostScale);
         }
 
-        function makeBubble(big, anywhere) {
-            const size = Math.min(ghostWidth, ghostHeight);
-            const radius = big ? size * (0.22 + Math.random() * 0.16) : size * (0.07 + Math.random() * 0.08);
-            return {
-                big: big,
-                baseRadius: radius,
-                r: radius,
-                r2: radius * radius,
-                x: Math.random() * ghostWidth,
-                y: anywhere ? Math.random() * ghostHeight : ghostHeight + radius,
-                speed: big ? 0.12 + Math.random() * 0.15 : 0.25 + Math.random() * 0.35,
-                sway: big ? 0.25 : 0.5,
-                phase: Math.random() * Math.PI * 2
-            };
-        }
-
-        function moveBubbles(t, frames) {
-            for (let i = 0; i < bubbles.length; i++) {
-                const b = bubbles[i];
-                b.y -= b.speed * frames;
-                b.x += Math.sin(t * 0.6 + b.phase) * b.sway * frames;
-                b.r = b.baseRadius * (1 + 0.08 * Math.sin(t * 0.9 + b.phase));
-                b.r2 = b.r * b.r;
-                if (b.y < -b.r || b.x < -b.r || b.x > ghostWidth + b.r) {
-                    bubbles[i] = makeBubble(b.big, false);
-                }
-            }
-        }
-
         function ghostForget(el) {
             if (!el) return;
-            wordCache.delete(el);
+            letterCache.delete(el);
             measureJobs.delete(el);
         }
 
-        // Words are measured once per element, a few milliseconds per frame so scrolling stays smooth
+        // Draws a letter once off screen and keeps up to 60 points that land on its shape
+        function glyphPoints(font, ch) {
+            const key = font + '|' + ch;
+            let points = glyphCache.get(key);
+            if (points) return points;
+            glyphCtx.font = font;
+            const sizeMatch = font.match(/(\d+(?:\.\d+)?)px/);
+            const size = sizeMatch ? parseFloat(sizeMatch[1]) : 15;
+            const width = Math.ceil(glyphCtx.measureText(ch).width) + 4;
+            const height = Math.ceil(size * 1.6) + 4;
+            glyphCanvas.width = width;
+            glyphCanvas.height = height;
+            glyphCtx.font = font;
+            glyphCtx.textBaseline = 'middle';
+            glyphCtx.fillStyle = '#fff';
+            glyphCtx.fillText(ch, 2, height / 2);
+            const data = glyphCtx.getImageData(0, 0, width, height).data;
+            const found = [];
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    if (data[(y * width + x) * 4 + 3] > 110) found.push(x - 2, y - height / 2);
+                }
+            }
+            const count = found.length / 2;
+            const keep = Math.min(count, 60);
+            points = new Float32Array(keep * 2);
+            for (let i = 0; i < keep; i++) {
+                const j = Math.floor(i * count / keep) * 2;
+                points[i * 2] = found[j];
+                points[i * 2 + 1] = found[j + 1];
+            }
+            glyphCache.set(key, points);
+            return points;
+        }
+
+        // Where each letter starts inside a word
+        function letterOffsets(font, word, chars) {
+            const key = font + '|' + word;
+            let offsets = offsetCache.get(key);
+            if (offsets) return offsets;
+            glyphCtx.font = font;
+            offsets = [];
+            let prefix = '';
+            for (const ch of chars) {
+                offsets.push(glyphCtx.measureText(prefix).width);
+                prefix += ch;
+            }
+            offsetCache.set(key, offsets);
+            return offsets;
+        }
+
+        // Letters are measured once per element, a few milliseconds per frame so scrolling stays smooth
         function startMeasure(block) {
             return {
                 walker: document.createTreeWalker(block, NodeFilter.SHOW_TEXT),
                 node: null,
                 regex: /\S+/g,
-                words: [],
-                styles: new Map(),
-                count: 0
+                letters: [],
+                styles: new Map()
             };
         }
 
@@ -1395,8 +1464,7 @@
                     job.node = null;
                     continue;
                 }
-                const value = node.nodeValue;
-                let match = job.regex.exec(value);
+                const match = job.regex.exec(node.nodeValue);
                 if (!match) {
                     job.node = null;
                     continue;
@@ -1404,68 +1472,42 @@
                 measureRange.setStart(node, match.index);
                 measureRange.setEnd(node, match.index + match[0].length);
                 const rects = measureRange.getClientRects();
-                if (rects.length === 1 && rects[0].width >= 1) {
-                    const rect = rects[0];
-                    job.words.push({
-                        t: match[0],
-                        x: rect.left - base.left,
-                        y: rect.top - base.top + rect.height / 2,
-                        w: rect.width,
-                        f: style.font,
-                        a: style.alpha,
-                        s: (job.count++ * 2.39996) % 6.28318
-                    });
+                if (rects.length !== 1 || rects[0].width < 1) continue;   // skip words that wrap onto two lines
+                const rect = rects[0];
+                const word = match[0];
+                const chars = Array.from(word);
+                const offsets = letterOffsets(style.font, word, chars);
+                const left = rect.left - base.left;
+                const middle = rect.top - base.top + rect.height / 2;
+                for (let i = 0; i < chars.length; i++) {
+                    job.letters.push({ ch: chars[i], x: left + offsets[i], y: middle, f: style.font, a: style.alpha, g: null });
                 }
             }
             return false;
         }
 
-        function ghostFrame(now) {
+        function ghostFrame() {
             requestAnimationFrame(ghostFrame);
 
-            const frames = lastGhostTime ? Math.min(3, (now - lastGhostTime) / 16.667) : 1;
-            lastGhostTime = now;
-            const t = now / 1000;
-            moveBubbles(t, frames);
-
-            // Where the page and the panel were scrolled a moment ago, so the older
-            // ghost copies sit where the text was and trail behind it
-            const pageScroll = window.scrollY;
-            const panelScroll = contentsPanel.scrollTop;
-            recordScroll(pageScrollHistory, t, pageScroll);
-            recordScroll(panelScrollHistory, t, panelScroll);
-            const trailTimes = [];
-            const pageShift = [];
-            const panelShift = [];
-            for (let k = 0; k < GHOST_TRAIL.length; k++) {
-                const tk = t - k * GHOST_TRAIL_STEP;
-                trailTimes.push(tk);
-                pageShift.push(pageScroll - scrollAt(pageScrollHistory, tk));
-                panelShift.push(panelScroll - scrollAt(panelScrollHistory, tk));
-            }
-
-            // Every frame is drawn fresh, so no old ghosts get stuck on the screen
+            // Every frame is drawn fresh, so the particles jump around instead of trailing
             gctx.setTransform(1, 0, 0, 1, 0, 0);
-            gctx.globalAlpha = 1;
             gctx.clearRect(0, 0, ghostCanvas.width, ghostCanvas.height);
             gctx.setTransform(ghostScale, 0, 0, ghostScale, 0, 0);
-            gctx.fillStyle = '#fff';
-            gctx.textBaseline = 'middle';
-            gctx.textAlign = 'left';
 
-            const deadline = now + GHOST_MEASURE_BUDGET_MS;
+            const deadline = performance.now() + MEASURE_BUDGET_MS;
             const panelOpen = isPanelOpen();
             const wide = isWide();
             const panelRect = panelOpen ? contentsPanel.getBoundingClientRect() : null;
             const readingBottom = wide ? ghostHeight : ghostHeight - playerBox.offsetHeight;
-            let lastFont = '';
+            const paths = PARTICLE_ALPHAS.map(() => new Path2D());
+            let drew = false;
 
             for (const block of ghostBlocks) {
                 const inPanel = block.classList.contains('c-item');
                 if (inPanel && !panelOpen) continue;
 
-                let words = wordCache.get(block);
-                if (!words) {
+                let letters = letterCache.get(block);
+                if (!letters) {
                     if (performance.now() >= deadline) continue;
                     let job = measureJobs.get(block);
                     if (!job) {
@@ -1474,12 +1516,12 @@
                     }
                     if (!stepMeasure(block, job, deadline)) continue;
                     measureJobs.delete(block);
-                    words = job.words;
-                    wordCache.set(block, words);
+                    letters = job.letters;
+                    letterCache.set(block, letters);
                 }
-                if (words.length === 0) continue;
+                if (letters.length === 0 || lenses.length === 0) continue;
 
-                // Where this element's words are allowed to show ghosts
+                // Where this element's letters are allowed to show particles
                 let top = 0;
                 let bottom = readingBottom;
                 let left = 0;
@@ -1489,61 +1531,79 @@
                     bottom = panelRect.bottom;
                     left = panelRect.left;
                     right = panelRect.right;
-                } else if (panelOpen && !wide) {
-                    left = panelRect.right;    // the open panel covers these words on a phone
+                } else if (panelOpen) {
+                    left = panelRect.right;    // the open panel covers these letters
                 }
 
                 const rect = block.getBoundingClientRect();
-                if (rect.bottom < top || rect.top > bottom) continue;
-                const shifts = inPanel ? panelShift : pageShift;
+                if (rect.bottom < top || rect.top > bottom || rect.right < left || rect.left > right) continue;
 
-                for (let i = 0; i < words.length; i++) {
-                    const w = words[i];
-                    const cy = rect.top + w.y;
+                // Skip this element if no lens reaches it
+                let reached = false;
+                for (const lens of lenses) {
+                    if (lens.x + lens.radius > rect.left && lens.x - lens.radius < rect.right &&
+                        lens.y + lens.radius > rect.top && lens.y - lens.radius < rect.bottom) {
+                        reached = true;
+                        break;
+                    }
+                }
+                if (!reached) continue;
+
+                for (let i = 0; i < letters.length; i++) {
+                    const letter = letters[i];
+                    const cy = rect.top + letter.y;
                     if (cy < top || cy > bottom) continue;
-                    const cx = rect.left + w.x + w.w * 0.5;
+                    const cx = rect.left + letter.x;
                     if (cx < left || cx > right) continue;
 
-                    let intensity = 0;
+                    let strength = 0;
                     let pushX = 0;
                     let pushY = 0;
-                    for (let b = 0; b < bubbles.length; b++) {
-                        const bubble = bubbles[b];
-                        const dx = cx - bubble.x;
-                        const dy = cy - bubble.y;
+                    for (let n = 0; n < lenses.length; n++) {
+                        const lens = lenses[n];
+                        const dx = cx - lens.x;
+                        const dy = cy - lens.y;
+                        const r = lens.radius;
                         const d2 = dx * dx + dy * dy;
-                        if (d2 >= bubble.r2) continue;
+                        if (d2 >= r * r) continue;
                         const d = Math.sqrt(d2);
-                        const u = 1 - d / bubble.r;
-                        const k = u * u;   // strongest at the center, fading to nothing at the edge
-                        intensity += k;
-                        pushX += (dx / (d + 0.001)) * k;
-                        pushY += (dy / (d + 0.001)) * k;
+                        const u = 1 - d / r;   // strongest at the lens's center, nothing at its edge
+                        strength += u;
+                        pushX += (dx / (d + 0.001)) * u;
+                        pushY += (dy / (d + 0.001)) * u;
                     }
-                    if (intensity < 0.03) continue;
-                    if (intensity > 1) intensity = 1;
+                    if (strength < PARTICLE_MIN) continue;
+                    if (strength > 1) strength = 1;
+
+                    const glyph = letter.g || (letter.g = glyphPoints(letter.f, letter.ch));
+                    const pointCount = glyph.length >> 1;
+                    if (pointCount === 0) continue;
 
                     const length = Math.hypot(pushX, pushY) || 1;
                     const nx = pushX / length;
                     const ny = pushY / length;
-                    const push = GHOST_OFFSET * intensity;
-                    const baseAlpha = GHOST_ALPHA * intensity * w.a;
-                    const copies = intensity < 0.15 ? 1 : GHOST_TRAIL.length;   // faint words get a single ghost
-
-                    if (w.f !== lastFont) {
-                        gctx.font = w.f;
-                        lastFont = w.f;
+                    const reach = PARTICLE_JITTER * (0.4 + strength);
+                    const count = Math.floor(strength * PARTICLES_PER_LETTER * letter.a + Math.random());
+                    for (let c = 0; c < count; c++) {
+                        // Start on the letter's shape, then jump off it in a random direction
+                        const p = ((Math.random() * pointCount) | 0) * 2;
+                        const angle = Math.random() * 6.2832;
+                        const distance = 1 + Math.random() * reach;
+                        const push = Math.random() * PARTICLE_PUSH * strength;
+                        const x = cx + glyph[p] + Math.cos(angle) * distance + nx * push;
+                        const y = cy + glyph[p + 1] + Math.sin(angle) * distance + ny * push;
+                        const size = Math.random() < 0.25 ? 2 : 1;
+                        const level = Math.min(PARTICLE_ALPHAS.length - 1, (Math.random() * PARTICLE_ALPHAS.length * (0.4 + 0.6 * strength)) | 0);
+                        paths[level].rect(x, y, size, size);
+                        drew = true;
                     }
+                }
+            }
 
-                    for (let k = 0; k < copies; k++) {
-                        const tk = trailTimes[k];
-                        const out = push * (0.6 + 0.4 * Math.sin(tk * 2.1 + w.s));
-                        const swirl = push * 0.5 * Math.cos(tk * 1.3 + w.s * 1.7);
-                        const gy = cy + shifts[k] + ny * out + nx * swirl;
-                        if (gy < top || gy > bottom) continue;
-                        gctx.globalAlpha = baseAlpha * GHOST_TRAIL[k];
-                        gctx.fillText(w.t, rect.left + w.x + nx * out - ny * swirl, gy);
-                    }
+            if (drew) {
+                for (let k = 0; k < paths.length; k++) {
+                    gctx.fillStyle = 'rgba(255, 255, 255, ' + PARTICLE_ALPHAS[k] + ')';
+                    gctx.fill(paths[k]);
                 }
             }
         }
@@ -1562,7 +1622,7 @@
             }
         }, { root: contentsPanel, rootMargin: '60px 0px' });
 
-        // When an element changes size its text has moved, so its words get measured again
+        // When an element changes size its text has moved, so its letters get measured again
         const ghostResizeObserver = new ResizeObserver(entries => {
             for (const entry of entries) ghostForget(entry.target);
         });
@@ -1582,8 +1642,6 @@
         }
 
         resizeGhostCanvas();
-        for (let i = 0; i < GHOST_BIG_BUBBLES; i++) bubbles.push(makeBubble(true, true));
-        for (let i = 0; i < GHOST_SMALL_BUBBLES; i++) bubbles.push(makeBubble(false, true));
         requestAnimationFrame(ghostFrame);
 
         loadPosts();
