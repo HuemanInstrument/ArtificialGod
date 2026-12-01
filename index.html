@@ -20,7 +20,7 @@
             --gap: 16px;
             --line: 1px solid #fff;     /* the thin white pencil lines */
             --header-space: 140px;      /* space above the first post, set by the script from the title size */
-            --bubble-alpha: 0.17;       /* contents bubbles: black at 17%, so 83% see-through */
+            --bubble-alpha: 0.42;       /* contents bubbles: black at 42%, so 58% see-through */
         }
 
         body {
@@ -174,7 +174,7 @@
             font-size: 10px;
             letter-spacing: 3px;
             cursor: pointer;
-            z-index: 1850;
+            z-index: 1650;              /* under the effect layer, so the static shows on top of it */
         }
 
         .music-bar svg {
@@ -301,6 +301,73 @@
             display: none;
         }
 
+        /* On a computer the page draws its own scrollbar for the page itself (same look: one white
+           bar and two white arrows) so it can carry the static effect. The contents panel keeps
+           the browser's own scrollbar. */
+        html.custom-scrollbar {
+            scrollbar-width: none;
+        }
+
+        html.custom-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .page-scrollbar {
+            display: none;
+        }
+
+        html.custom-scrollbar .page-scrollbar {
+            display: block;
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 12px;
+            z-index: 1650;              /* under the effect layer, so the static shows on top of it */
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .sb-up,
+        .sb-down {
+            position: absolute;
+            left: 0;
+            width: 12px;
+            height: 14px;
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: 8px 8px;
+            cursor: pointer;
+        }
+
+        .sb-up {
+            top: 0;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 1 L7.5 6.5 H0.5 Z' fill='%23fff'/%3E%3C/svg%3E");
+        }
+
+        .sb-down {
+            bottom: 0;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 7 L7.5 1.5 H0.5 Z' fill='%23fff'/%3E%3C/svg%3E");
+        }
+
+        .sb-track {
+            position: absolute;
+            top: 14px;
+            bottom: 14px;
+            left: 0;
+            right: 0;
+            cursor: pointer;
+        }
+
+        .sb-thumb {
+            position: absolute;
+            left: 4px;
+            width: 4px;
+            background-color: #fff;
+            cursor: pointer;
+        }
+
         /* Firefox can't draw the arrows, so it gets the white bar with no background */
         @supports not selector(::-webkit-scrollbar) {
             * {
@@ -333,7 +400,7 @@
         }
 
         .contents-list li.current a {
-            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.25));   /* the post you're on: 42% */
+            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.25));   /* the post you're on: 67% */
         }
 
         .c-num {
@@ -462,6 +529,8 @@
     <script>
         // Contents panel starts open on a computer and closed on a phone
         document.body.classList.toggle('panel-open', window.matchMedia('(min-width: 1160px)').matches);
+        // On a computer with a mouse, the page draws its own scrollbar
+        document.documentElement.classList.toggle('custom-scrollbar', window.matchMedia('(min-width: 1160px) and (pointer: fine)').matches);
     </script>
 
     <!-- Langton's Ant Animation Header -->
@@ -493,6 +562,13 @@
 
     <div class="audio-player" id="playerBox">
         <div id="ytPlayer"></div>
+    </div>
+
+    <div class="page-scrollbar" id="pageScrollbar" aria-hidden="true">
+        <div class="sb-up" id="sbUp"></div>
+        <div class="sb-track" id="sbTrack"></div>
+        <div class="sb-thumb" id="sbThumb"></div>
+        <div class="sb-down" id="sbDown"></div>
     </div>
 
     <button class="music-bar" id="musicBar" aria-controls="playerBox" aria-expanded="true">
@@ -765,15 +841,12 @@
         // pushed away from the center of any bubble it's inside, the same way the text does.
         // A shadow only shows where it lands on a square of the other color, so each red square
         // gets a grayer red band outside the edges that face away from the bubble, and a grayer
-        // blue band inside the edges that face toward it. The post boxes cast a staticky black
-        // shadow the same way.
+        // blue band inside the edges that face toward it.
         // ========================================
         const BG_SHADOW_OFFSET = 6;                  // longest shadow a square casts, in pixels
-        const BG_SHADOW_RED = [22, 8, 12];           // shadow of the red squares: a grayer red
-        const BG_SHADOW_BLUE = [8, 9, 30];           // shadow of the blue squares: a grayer blue
-        const BOX_SHADOW_OFFSET = 8;                 // longest shadow a post box casts, in pixels
-        const BOX_SHADOW_ALPHA = 0.78;               // the same black as the post boxes
-        const BOX_SHADOW_STEP = 16;                  // the box edges are handled in pieces this long
+        const BG_SHADOW_RED = [19, 0, 0];            // shadow of the red squares: the same red as the squares
+        const BG_SHADOW_BLUE = [0, 0, 25];           // shadow of the blue squares: the same blue as the squares
+        // The grayer version from before, if you want it back: red [22, 8, 12] and blue [8, 9, 30]
         const BG_STATIC_DENSITY = 0.5;               // share of the shadow pixels the static deletes
         const SHADOW_LEVELS = 5;                     // how many strength steps the shadows fade through
         const BG_SHADOW_MIN = 0.2;                   // squares with less bubble strength than this cast nothing
@@ -808,8 +881,6 @@
 
         const redStatic = makeStaticTile(BG_SHADOW_RED, outerBandCtx);
         const blueStatic = makeStaticTile(BG_SHADOW_BLUE, innerBandCtx);
-        const boxStatic = makeStaticTile([0, 0, 0], ctx);
-        let boxShadowTargets = [];      // the post boxes, filled in once the posts load
         let outerBandPaths = [];        // grayer red bands, one path per strength step
         let innerBandPaths = [];        // grayer blue bands, one path per strength step
         const lensPush = { strength: 0, x: 0, y: 0 };
@@ -910,73 +981,6 @@
             }
             addSweptBand(outerBandPaths[level], 1, dx, dy);
             addSweptBand(innerBandPaths[level], -1, dx, dy);
-        }
-
-        // Each post box's shadow is built from short pieces along its edges, so every piece
-        // can point away from whichever bubble is near that part of the box
-        function drawBoxShadows() {
-            if (boxShadowTargets.length === 0 || lenses.length === 0) return;
-            const height = canvas.height;
-            const paths = [];
-            for (let k = 0; k < SHADOW_LEVELS; k++) paths.push(new Path2D());
-            let any = false;
-            for (const el of boxShadowTargets) {
-                const r = el.getBoundingClientRect();
-                if (r.bottom < -BOX_SHADOW_OFFSET || r.top > height + BOX_SHADOW_OFFSET) continue;
-
-                // Left and right edges
-                const yStart = Math.max(r.top, -BOX_SHADOW_STEP);
-                const yEnd = Math.min(r.bottom, height + BOX_SHADOW_STEP);
-                for (let y = yStart; y < yEnd; y += BOX_SHADOW_STEP) {
-                    const h = Math.min(BOX_SHADOW_STEP, yEnd - y);
-                    const my = y + h / 2;
-                    let p = lensPushAt(r.left, my, BOX_SHADOW_OFFSET);
-                    let level = shadowLevel(p.strength);
-                    if (level >= 0 && p.x < -0.5) {
-                        paths[level].rect(r.left + p.x, y + p.y, -p.x, h);
-                        any = true;
-                    }
-                    p = lensPushAt(r.right, my, BOX_SHADOW_OFFSET);
-                    level = shadowLevel(p.strength);
-                    if (level >= 0 && p.x > 0.5) {
-                        paths[level].rect(r.right, y + p.y, p.x, h);
-                        any = true;
-                    }
-                }
-
-                // Top and bottom edges
-                const topOnScreen = r.top > -BOX_SHADOW_OFFSET && r.top < height + BOX_SHADOW_OFFSET;
-                const bottomOnScreen = r.bottom > -BOX_SHADOW_OFFSET && r.bottom < height + BOX_SHADOW_OFFSET;
-                if (!topOnScreen && !bottomOnScreen) continue;
-                for (let x = r.left; x < r.right; x += BOX_SHADOW_STEP) {
-                    const w = Math.min(BOX_SHADOW_STEP, r.right - x);
-                    const mx = x + w / 2;
-                    if (topOnScreen) {
-                        const p = lensPushAt(mx, r.top, BOX_SHADOW_OFFSET);
-                        const level = shadowLevel(p.strength);
-                        if (level >= 0 && p.y < -0.5) {
-                            paths[level].rect(x + p.x, r.top + p.y, w, -p.y);
-                            any = true;
-                        }
-                    }
-                    if (bottomOnScreen) {
-                        const p = lensPushAt(mx, r.bottom, BOX_SHADOW_OFFSET);
-                        const level = shadowLevel(p.strength);
-                        if (level >= 0 && p.y > 0.5) {
-                            paths[level].rect(x + p.x, r.bottom, w, p.y);
-                            any = true;
-                        }
-                    }
-                }
-            }
-            if (!any) return;
-            moveStatic(boxStatic);
-            ctx.fillStyle = boxStatic;
-            for (let k = 0; k < SHADOW_LEVELS; k++) {
-                ctx.globalAlpha = BOX_SHADOW_ALPHA * (k + 1) / SHADOW_LEVELS;
-                ctx.fill(paths[k]);
-            }
-            ctx.globalAlpha = 1;
         }
 
         // Moves a static pattern to a new random spot
@@ -1163,7 +1167,6 @@
             }
 
             drawInnerSquareShadows();
-            drawBoxShadows();
 
             lenses = lenses.filter(lens => lens.update());
 
@@ -1522,7 +1525,6 @@
             postsReady = true;
             createPlayerIfReady();
 
-            boxShadowTargets = postEls;
             registerGhostBlocks();
             startCounters();
         }
@@ -1657,6 +1659,112 @@
         }
 
         musicBar.addEventListener('click', () => setPlayerHidden(!playerHidden));
+
+        // ========================================
+        // PAGE SCROLLBAR (computer with a mouse)
+        // Looks like the old one: one white bar and two white arrows with no background.
+        // Drag the bar, click above or below it to move most of a screen, or hold an arrow.
+        // ========================================
+        const SCROLLBAR_QUERY = window.matchMedia('(min-width: 1160px) and (pointer: fine)');
+        const sbThumb = document.getElementById('sbThumb');
+        const sbTrack = document.getElementById('sbTrack');
+        const sbUp = document.getElementById('sbUp');
+        const sbDown = document.getElementById('sbDown');
+        const SB_ARROW = 14;          // height of each arrow
+        const SB_GAP = 4;             // space between the bar and the arrows
+        const SB_MIN_BAR = 22;        // shortest the bar gets
+        const SB_ARROW_STEP = 40;     // pixels moved per arrow step
+        let sbDrag = null;
+        let sbRepeat = null;
+
+        function customScrollbarOn() {
+            return document.documentElement.classList.contains('custom-scrollbar');
+        }
+
+        function scrollbarGeometry() {
+            const docHeight = document.documentElement.scrollHeight;
+            const viewHeight = window.innerHeight;
+            const track = viewHeight - SB_ARROW * 2 - SB_GAP * 2;
+            const maxScroll = Math.max(0, docHeight - viewHeight);
+            const barHeight = maxScroll > 0 ? Math.max(SB_MIN_BAR, track * viewHeight / docHeight) : track;
+            return { maxScroll: maxScroll, barHeight: barHeight, room: Math.max(0, track - barHeight) };
+        }
+
+        function layoutScrollbar() {
+            if (!customScrollbarOn()) return;
+            const g = scrollbarGeometry();
+            if (g.maxScroll <= 0) {
+                sbThumb.style.display = 'none';
+                return;
+            }
+            sbThumb.style.display = '';
+            sbThumb.style.top = (SB_ARROW + SB_GAP + g.room * Math.min(1, window.scrollY / g.maxScroll)) + 'px';
+            sbThumb.style.height = g.barHeight + 'px';
+        }
+
+        sbThumb.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            sbThumb.setPointerCapture(event.pointerId);
+            sbDrag = { startY: event.clientY, startScroll: window.scrollY };
+        });
+
+        sbThumb.addEventListener('pointermove', (event) => {
+            if (!sbDrag) return;
+            const g = scrollbarGeometry();
+            if (g.room <= 0) return;
+            window.scrollTo(0, sbDrag.startScroll + (event.clientY - sbDrag.startY) * g.maxScroll / g.room);
+        });
+
+        sbThumb.addEventListener('pointerup', () => { sbDrag = null; });
+        sbThumb.addEventListener('pointercancel', () => { sbDrag = null; });
+
+        sbTrack.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            const direction = event.clientY < sbThumb.getBoundingClientRect().top ? -1 : 1;
+            window.scrollBy(0, direction * window.innerHeight * 0.9);
+        });
+
+        function stopArrowRepeat() {
+            clearTimeout(sbRepeat);
+            sbRepeat = null;
+        }
+
+        // One step on press, then keeps going while the arrow is held
+        function startArrowRepeat(direction) {
+            stopArrowRepeat();
+            window.scrollBy(0, direction * SB_ARROW_STEP);
+            sbRepeat = setTimeout(function again() {
+                window.scrollBy(0, direction * SB_ARROW_STEP);
+                sbRepeat = setTimeout(again, 40);
+            }, 300);
+        }
+
+        sbUp.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            startArrowRepeat(-1);
+        });
+
+        sbDown.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            startArrowRepeat(1);
+        });
+
+        window.addEventListener('pointerup', stopArrowRepeat);
+        window.addEventListener('pointercancel', stopArrowRepeat);
+        window.addEventListener('blur', stopArrowRepeat);
+        window.addEventListener('scroll', layoutScrollbar, { passive: true });
+        window.addEventListener('resize', layoutScrollbar);
+        new ResizeObserver(layoutScrollbar).observe(document.body);   // the page gets longer as the posts load
+
+        SCROLLBAR_QUERY.addEventListener('change', () => {
+            document.documentElement.classList.toggle('custom-scrollbar', SCROLLBAR_QUERY.matches);
+            layoutScrollbar();
+        });
+        layoutScrollbar();
 
         const youtubeScript = document.createElement('script');
         youtubeScript.src = 'https://www.youtube.com/iframe_api';
@@ -2005,6 +2113,189 @@
             sctx.globalCompositeOperation = 'source-over';
         }
 
+        // ========================================
+        // EDGE EFFECT
+        // The post boxes, the contents bubbles, the music bar, the video and the page scrollbar
+        // always carry the same staticky white shadow as the title, running all the time: pushed
+        // away from the nearest background bubble, wider when that bubble is farther away. On the
+        // boxes, the bubbles and the bar it sits inside their edges. Around the video it sits just
+        // outside, because nothing may be drawn over the video. The static pass at the end of each
+        // frame deletes half of its pixels, the same as everywhere else.
+        // ========================================
+        const EDGE_EFFECT_WIDTH = 6;          // widest the band gets, in pixels (the same as the title's shadow)
+        const EDGE_EFFECT_ALPHA = 0.55;       // brightness (the same as the title's shadow)
+        const SCROLLBAR_EFFECT_WIDTH = 2;     // widest it gets on the page scrollbar
+        const EDGE_EFFECT_STEP = 16;          // the edges are handled in pieces this long
+        const POST_CORNER_RADIUS = 16;        // matches border-radius on .post
+        const BUBBLE_CORNER_RADIUS = 14;      // matches border-radius on the contents bubbles
+        const edgePush = { x: 0, y: 0 };
+
+        // Which way and how far the nearest bubble pushes the shadow at a point
+        function nearestBubblePush(px, py, maxWidth) {
+            let nearest = null;
+            let nearestReach = Infinity;
+            for (let n = 0; n < lenses.length; n++) {
+                const lens = lenses[n];
+                const dx = px - lens.x;
+                const dy = py - lens.y;
+                const reach = Math.sqrt(dx * dx + dy * dy) / lens.radius;
+                if (reach < nearestReach) {
+                    nearestReach = reach;
+                    nearest = lens;
+                }
+            }
+            if (!nearest) return null;
+            const dx = px - nearest.x;
+            const dy = py - nearest.y;
+            const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+            const width = maxWidth * Math.min(1, Math.max(0.35, nearestReach));
+            edgePush.x = (dx / distance) * width;
+            edgePush.y = (dy / distance) * width;
+            return edgePush;
+        }
+
+        // Adds bands along a rectangle's edges on the sides the nearest bubble pushes toward,
+        // either just inside the edges (inset) or just outside them
+        function addEdgeBands(path, left, top, right, bottom, maxWidth, inset, skipTop) {
+            const step = EDGE_EFFECT_STEP;
+            let any = false;
+            const yFrom = Math.max(top, -step);
+            const yTo = Math.min(bottom, ghostHeight + step);
+            for (let y = yFrom; y < yTo; y += step) {
+                const h = Math.min(step, yTo - y);
+                const my = y + h / 2;
+                let p = nearestBubblePush(left, my, maxWidth);
+                if (p && p.x < -0.3) {
+                    path.rect(inset ? left : left + p.x, y, -p.x, h);
+                    any = true;
+                }
+                p = nearestBubblePush(right, my, maxWidth);
+                if (p && p.x > 0.3) {
+                    path.rect(inset ? right - p.x : right, y, p.x, h);
+                    any = true;
+                }
+            }
+            const topOnScreen = !skipTop && top > -maxWidth && top < ghostHeight + maxWidth;
+            const bottomOnScreen = bottom > -maxWidth && bottom < ghostHeight + maxWidth;
+            if (!topOnScreen && !bottomOnScreen) return any;
+            for (let x = left; x < right; x += step) {
+                const w = Math.min(step, right - x);
+                const mx = x + w / 2;
+                if (topOnScreen) {
+                    const p = nearestBubblePush(mx, top, maxWidth);
+                    if (p && p.y < -0.3) {
+                        path.rect(x, inset ? top : top + p.y, w, -p.y);
+                        any = true;
+                    }
+                }
+                if (bottomOnScreen) {
+                    const p = nearestBubblePush(mx, bottom, maxWidth);
+                    if (p && p.y > 0.3) {
+                        path.rect(x, inset ? bottom - p.y : bottom, w, p.y);
+                        any = true;
+                    }
+                }
+            }
+            return any;
+        }
+
+        function roundedRectPath(x, y, w, h, radius) {
+            const path = new Path2D();
+            if (radius > 0 && path.roundRect) {
+                path.roundRect(x, y, w, h, radius);
+            } else {
+                path.rect(x, y, w, h);
+            }
+            return path;
+        }
+
+        // Fills the bands inside one rounded box, kept within an allowed area of the screen
+        function fillInsetBands(rect, radius, areaLeft, areaTop, areaRight, areaBottom) {
+            if (rect.bottom < areaTop || rect.top > areaBottom || rect.right < areaLeft || rect.left > areaRight) return false;
+            const bands = new Path2D();
+            if (!addEdgeBands(bands, rect.left, rect.top, rect.right, rect.bottom, EDGE_EFFECT_WIDTH, true, false)) return false;
+            gctx.save();
+            const area = new Path2D();
+            area.rect(areaLeft, areaTop, areaRight - areaLeft, areaBottom - areaTop);
+            gctx.clip(area);
+            gctx.clip(roundedRectPath(rect.left, rect.top, rect.width, rect.height, radius));
+            gctx.fill(bands);
+            gctx.restore();
+            return true;
+        }
+
+        function drawEdgeEffects(panelOpen, panelRect, readingBottom) {
+            if (lenses.length === 0) return false;
+            let drew = false;
+            gctx.fillStyle = '#fff';
+            gctx.globalAlpha = EDGE_EFFECT_ALPHA;
+
+            // Post boxes, inside their edges, except where the open contents panel is over them
+            const areaLeft = panelOpen ? panelRect.right : 0;
+            for (const el of postEls) {
+                if (!ghostBlocks.has(el)) continue;
+                if (fillInsetBands(el.getBoundingClientRect(), POST_CORNER_RADIUS, areaLeft, 0, ghostWidth, readingBottom)) drew = true;
+            }
+
+            // Contents bubbles, inside their edges, within the panel
+            if (panelOpen) {
+                for (const li of contentsItems.values()) {
+                    if (!ghostBlocks.has(li) || !li.firstElementChild) continue;
+                    if (fillInsetBands(li.firstElementChild.getBoundingClientRect(), BUBBLE_CORNER_RADIUS,
+                        panelRect.left, panelRect.top, panelRect.right, panelRect.bottom)) drew = true;
+                }
+            }
+
+            // The music bar, inside its edges
+            if (fillInsetBands(musicBar.getBoundingClientRect(), 0, 0, 0, ghostWidth, ghostHeight)) drew = true;
+
+            // The video, just outside its edges and never over it (its top edge has the bar on it)
+            if (!playerHidden) {
+                const pr = playerBox.getBoundingClientRect();
+                const bands = new Path2D();
+                if (addEdgeBands(bands, pr.left, pr.top, pr.right, pr.bottom, EDGE_EFFECT_WIDTH, false, true)) {
+                    gctx.save();
+                    const outside = new Path2D();
+                    outside.rect(0, 0, ghostWidth, ghostHeight);
+                    outside.rect(pr.left, pr.top, pr.width, pr.height);
+                    gctx.clip(outside, 'evenodd');
+                    gctx.fill(bands);
+                    gctx.restore();
+                    drew = true;
+                }
+            }
+
+            // The page scrollbar: a thinner shadow of the bar and the two arrows
+            if (customScrollbarOn()) {
+                if (sbThumb.style.display !== 'none') {
+                    const tr = sbThumb.getBoundingClientRect();
+                    const p = nearestBubblePush(tr.left + tr.width / 2, tr.top + tr.height / 2, SCROLLBAR_EFFECT_WIDTH);
+                    if (p) {
+                        gctx.fillRect(tr.left + p.x, tr.top + p.y, tr.width, tr.height);
+                        drew = true;
+                    }
+                }
+                for (const [arrow, pointsDown] of [[sbUp, false], [sbDown, true]]) {
+                    const ar = arrow.getBoundingClientRect();
+                    const cx = ar.left + ar.width / 2;
+                    const cy = ar.top + ar.height / 2;
+                    const p = nearestBubblePush(cx, cy, SCROLLBAR_EFFECT_WIDTH);
+                    if (!p) continue;
+                    const tip = pointsDown ? 3 : -3;
+                    const triangle = new Path2D();
+                    triangle.moveTo(cx + p.x, cy + tip + p.y);
+                    triangle.lineTo(cx + 3.5 + p.x, cy - tip * 0.83 + p.y);
+                    triangle.lineTo(cx - 3.5 + p.x, cy - tip * 0.83 + p.y);
+                    triangle.closePath();
+                    gctx.fill(triangle);
+                    drew = true;
+                }
+            }
+
+            gctx.globalAlpha = 1;
+            return drew;
+        }
+
         function ghostFrame() {
             requestAnimationFrame(ghostFrame);
 
@@ -2113,6 +2404,8 @@
                     drew = true;
                 }
             }
+
+            if (drawEdgeEffects(panelOpen, panelRect, readingBottom)) drew = true;
 
             // Static deletes random pixels from the shadows, in a new spot every frame
             if (drew && noisePattern) {
