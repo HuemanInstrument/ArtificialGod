@@ -20,6 +20,7 @@
             --gap: 16px;
             --line: 1px solid #fff;     /* the thin white pencil lines */
             --header-space: 140px;      /* space above the first post, set by the script from the title size */
+            --bubble-alpha: 0.1;        /* contents bubbles: black at 10%, so 90% see-through */
         }
 
         body {
@@ -137,7 +138,6 @@
         .audio-player {
             position: fixed;
             background-color: #000;
-            border: var(--line);
             z-index: 1800;
         }
 
@@ -173,7 +173,6 @@
             align-items: center;
             justify-content: center;
             background: #000;
-            border: var(--line);
         }
 
         .toggle-label {
@@ -200,7 +199,7 @@
             bottom: 0;
             width: var(--panel-w);
             padding: 50px 0 24px;
-            background-color: rgba(0, 0, 0, 0.1);     /* 90% see-through */
+            background-color: transparent;            /* fully see-through around the bubbles */
             overflow-y: auto;
             overscroll-behavior: contain;
             font-family: Verdana, Tahoma, sans-serif;
@@ -281,21 +280,15 @@
             color: #fff;
             text-decoration: none;
             border-radius: 14px;
-            background: linear-gradient(to bottom, rgba(26, 26, 26, 0.95), rgba(0, 0, 0, 0.95) 60%);
-            box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22),
-                        inset -1px -1px 0 rgba(255, 255, 255, 0.06),
-                        0 3px 10px rgba(0, 0, 0, 0.55);
+            background-color: rgba(0, 0, 0, var(--bubble-alpha));
         }
 
         .contents-list a:hover {
-            background: linear-gradient(to bottom, rgba(40, 40, 40, 0.95), rgba(6, 6, 6, 0.95) 60%);
+            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.1));
         }
 
         .contents-list li.current a {
-            background: linear-gradient(to bottom, rgba(56, 56, 56, 0.95), rgba(12, 12, 12, 0.95) 60%);
-            box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45),
-                        inset -1px -1px 0 rgba(255, 255, 255, 0.12),
-                        0 3px 10px rgba(0, 0, 0, 0.55);
+            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.2));
         }
 
         .c-num {
@@ -375,7 +368,6 @@
                 right: 0;
                 bottom: 0;
                 height: var(--phone-player-h);
-                border-width: 1px 0 0 0;
             }
 
             .container {
@@ -803,8 +795,17 @@
         });
         resizeCanvas();
 
-        for (let i = 0; i < 3; i++) {
-            lenses.push(new Lens(true));
+        // The first three lenses start in the same places every time the page loads:
+        // [across the screen, down the screen, radius]
+        const START_LENSES = [[0.5, 0.55, 420], [0.18, 0.2, 320], [0.84, 0.78, 360]];
+        for (const [across, down, radius] of START_LENSES) {
+            const lens = new Lens(true);
+            lens.x = canvas.width * across;
+            lens.y = canvas.height * down;
+            lens.radius = radius;
+            lens.speed = 0.35;
+            lens.drift = 0;
+            lenses.push(lens);
         }
 
         for (let i = 0; i < 2; i++) {
@@ -1353,18 +1354,19 @@
         }
 
         // ========================================
-        // TEXT PARTICLE EFFECT
-        // The lenses that warp the background also act on the text. Every letter inside a
-        // lens gets jittery static along its own edges, more of it the closer the letter is
-        // to the lens's center. The lenses themselves aren't drawn here.
+        // TEXT SHADOW EFFECT
+        // Each lens that warps the background acts like a light at its center. Every letter
+        // inside a lens casts a white shadow copy of itself, pushed away from the lens's center
+        // the way a light casts a shadow away from itself. Letters farther out from the center
+        // cast longer shadows, and the shadows fade out toward the lens's edge. Static then
+        // deletes random pixels from the shadow copies every frame. The real letters stay as they are.
         // ========================================
         const ghostCanvas = document.getElementById('ghostCanvas');
         const gctx = ghostCanvas.getContext('2d');
-        const PARTICLES_PER_LETTER = 7;              // particles per letter at a lens's center
-        const PARTICLE_JITTER = 1.5;                 // how far particles stray from their letter's edge, in pixels
-        const PARTICLE_PUSH = 2;                     // extra push away from the lens's center, in pixels
-        const PARTICLE_ALPHAS = [0.12, 0.25, 0.42];  // particle brightness levels (half of before)
-        const PARTICLE_MIN = 0.06;                   // letters with less lens strength than this get none
+        const SHADOW_OFFSET = 3.5;      // longest shadow, in pixels, near a lens's edge (half of the old 7)
+        const SHADOW_ALPHA = 0.55;      // brightness of the shadow copies
+        const SHADOW_MIN = 0.05;        // letters with less lens strength than this get no shadow
+        const STATIC_DENSITY = 0.5;     // share of the shadow pixels the static deletes each frame
         const MEASURE_BUDGET_MS = 5;
 
         let ghostWidth = 0;
@@ -1373,10 +1375,23 @@
         const ghostBlocks = new Set();    // posts and list entries that are on screen
         const letterCache = new Map();    // element -> its letters and where they sit
         const measureJobs = new Map();    // element -> measuring in progress
-        const glyphCache = new Map();     // font + letter -> points on that letter's shape
         const offsetCache = new Map();    // font + word -> where each letter starts in the word
-        const glyphCanvas = document.createElement('canvas');
-        const glyphCtx = glyphCanvas.getContext('2d', { willReadFrequently: true });
+        const measureCanvas = document.createElement('canvas');
+        const measureCtx = measureCanvas.getContext('2d');
+
+        // A square of random pixels, used to punch the static holes into the shadows
+        const noiseCanvas = document.createElement('canvas');
+        noiseCanvas.width = 128;
+        noiseCanvas.height = 128;
+        (() => {
+            const noiseCtx = noiseCanvas.getContext('2d');
+            const image = noiseCtx.createImageData(128, 128);
+            for (let i = 0; i < 128 * 128; i++) {
+                image.data[i * 4 + 3] = Math.random() < STATIC_DENSITY ? 255 : 0;
+            }
+            noiseCtx.putImageData(image, 0, 0);
+        })();
+        let noisePattern = null;
 
         function resizeGhostCanvas() {
             ghostScale = Math.min(window.devicePixelRatio || 1, 2);
@@ -1384,6 +1399,7 @@
             ghostHeight = window.innerHeight;
             ghostCanvas.width = Math.round(ghostWidth * ghostScale);
             ghostCanvas.height = Math.round(ghostHeight * ghostScale);
+            noisePattern = gctx.createPattern(noiseCanvas, 'repeat');
         }
 
         function ghostForget(el) {
@@ -1392,55 +1408,16 @@
             measureJobs.delete(el);
         }
 
-        // Draws a letter once off screen and keeps up to 60 points along the outline of its shape
-        function glyphPoints(font, ch) {
-            const key = font + '|' + ch;
-            let points = glyphCache.get(key);
-            if (points) return points;
-            glyphCtx.font = font;
-            const sizeMatch = font.match(/(\d+(?:\.\d+)?)px/);
-            const size = sizeMatch ? parseFloat(sizeMatch[1]) : 15;
-            const width = Math.ceil(glyphCtx.measureText(ch).width) + 4;
-            const height = Math.ceil(size * 1.6) + 4;
-            glyphCanvas.width = width;
-            glyphCanvas.height = height;
-            glyphCtx.font = font;
-            glyphCtx.textBaseline = 'middle';
-            glyphCtx.fillStyle = '#fff';
-            glyphCtx.fillText(ch, 2, height / 2);
-            const data = glyphCtx.getImageData(0, 0, width, height).data;
-            const inside = (x, y) => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] > 110;
-            const found = [];
-            for (let y = 0; y < height; y++) {
-                for (let x = 0; x < width; x++) {
-                    if (!inside(x, y)) continue;
-                    // Only the outline, so the static hugs the letter's edges
-                    if (inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1)) continue;
-                    found.push(x - 2, y - height / 2);
-                }
-            }
-            const count = found.length / 2;
-            const keep = Math.min(count, 60);
-            points = new Float32Array(keep * 2);
-            for (let i = 0; i < keep; i++) {
-                const j = Math.floor(i * count / keep) * 2;
-                points[i * 2] = found[j];
-                points[i * 2 + 1] = found[j + 1];
-            }
-            glyphCache.set(key, points);
-            return points;
-        }
-
         // Where each letter starts inside a word
         function letterOffsets(font, word, chars) {
             const key = font + '|' + word;
             let offsets = offsetCache.get(key);
             if (offsets) return offsets;
-            glyphCtx.font = font;
+            measureCtx.font = font;
             offsets = [];
             let prefix = '';
             for (const ch of chars) {
-                offsets.push(glyphCtx.measureText(prefix).width);
+                offsets.push(measureCtx.measureText(prefix).width);
                 prefix += ch;
             }
             offsetCache.set(key, offsets);
@@ -1508,7 +1485,7 @@
                 const left = rect.left - base.left;
                 const middle = rect.top - base.top + rect.height / 2;
                 for (let i = 0; i < chars.length; i++) {
-                    job.letters.push({ ch: chars[i], x: left + offsets[i], y: middle, f: style.font, a: style.alpha, g: null });
+                    job.letters.push({ ch: chars[i], x: left + offsets[i], y: middle, f: style.font, a: style.alpha });
                 }
             }
             return false;
@@ -1517,17 +1494,21 @@
         function ghostFrame() {
             requestAnimationFrame(ghostFrame);
 
-            // Every frame is drawn fresh, so the particles jump around instead of trailing
             gctx.setTransform(1, 0, 0, 1, 0, 0);
+            gctx.globalCompositeOperation = 'source-over';
+            gctx.globalAlpha = 1;
             gctx.clearRect(0, 0, ghostCanvas.width, ghostCanvas.height);
             gctx.setTransform(ghostScale, 0, 0, ghostScale, 0, 0);
+            gctx.fillStyle = '#fff';
+            gctx.textBaseline = 'middle';
+            gctx.textAlign = 'left';
 
             const deadline = performance.now() + MEASURE_BUDGET_MS;
             const panelOpen = isPanelOpen();
             const wide = isWide();
             const panelRect = panelOpen ? contentsPanel.getBoundingClientRect() : null;
             const readingBottom = wide ? ghostHeight : ghostHeight - playerBox.offsetHeight;
-            const paths = PARTICLE_ALPHAS.map(() => new Path2D());
+            let lastFont = '';
             let drew = false;
 
             for (const block of ghostBlocks) {
@@ -1549,7 +1530,7 @@
                 }
                 if (letters.length === 0 || lenses.length === 0) continue;
 
-                // Where this element's letters are allowed to show particles
+                // Where this element's letters are allowed to cast shadows
                 let top = 0;
                 let bottom = readingBottom;
                 let left = 0;
@@ -1584,9 +1565,11 @@
                     const cx = rect.left + letter.x;
                     if (cx < left || cx > right) continue;
 
+                    // Each lens is a light at its center: the shadow points away from the center,
+                    // gets longer farther out, and fades toward the lens's edge
                     let strength = 0;
-                    let pushX = 0;
-                    let pushY = 0;
+                    let awayX = 0;
+                    let awayY = 0;
                     for (let n = 0; n < lenses.length; n++) {
                         const lens = lenses[n];
                         const dx = cx - lens.x;
@@ -1594,45 +1577,37 @@
                         const r = lens.radius;
                         const d2 = dx * dx + dy * dy;
                         if (d2 >= r * r) continue;
-                        const d = Math.sqrt(d2);
-                        const u = 1 - d / r;   // strongest at the lens's center, nothing at its edge
+                        const out = Math.sqrt(d2) / r;   // 0 at the center, 1 at the edge
+                        const u = 1 - out * out;          // stays strong most of the way out, then fades at the edge
                         strength += u;
-                        pushX += (dx / (d + 0.001)) * u;
-                        pushY += (dy / (d + 0.001)) * u;
+                        awayX += (dx / r) * u;
+                        awayY += (dy / r) * u;
                     }
-                    if (strength < PARTICLE_MIN) continue;
+                    if (strength < SHADOW_MIN) continue;
+                    const shiftX = (awayX / strength) * SHADOW_OFFSET;
+                    const shiftY = (awayY / strength) * SHADOW_OFFSET;
                     if (strength > 1) strength = 1;
 
-                    const glyph = letter.g || (letter.g = glyphPoints(letter.f, letter.ch));
-                    const pointCount = glyph.length >> 1;
-                    if (pointCount === 0) continue;
-
-                    const length = Math.hypot(pushX, pushY) || 1;
-                    const nx = pushX / length;
-                    const ny = pushY / length;
-                    const reach = PARTICLE_JITTER * (0.5 + strength);
-                    const count = Math.floor(strength * PARTICLES_PER_LETTER * letter.a + Math.random());
-                    for (let c = 0; c < count; c++) {
-                        // Start on the letter's outline, then step just off it in a random direction
-                        const p = ((Math.random() * pointCount) | 0) * 2;
-                        const angle = Math.random() * 6.2832;
-                        const distance = 0.5 + Math.random() * reach;
-                        const push = Math.random() * PARTICLE_PUSH * strength;
-                        const x = cx + glyph[p] + Math.cos(angle) * distance + nx * push;
-                        const y = cy + glyph[p + 1] + Math.sin(angle) * distance + ny * push;
-                        const size = Math.random() < 0.1 ? 2 : 1;
-                        const level = Math.min(PARTICLE_ALPHAS.length - 1, (Math.random() * PARTICLE_ALPHAS.length * (0.4 + 0.6 * strength)) | 0);
-                        paths[level].rect(x, y, size, size);
-                        drew = true;
+                    if (letter.f !== lastFont) {
+                        gctx.font = letter.f;
+                        lastFont = letter.f;
                     }
+                    gctx.globalAlpha = SHADOW_ALPHA * strength * letter.a;
+                    gctx.fillText(letter.ch, cx + shiftX, cy + shiftY);
+                    drew = true;
                 }
             }
 
-            if (drew) {
-                for (let k = 0; k < paths.length; k++) {
-                    gctx.fillStyle = 'rgba(255, 255, 255, ' + PARTICLE_ALPHAS[k] + ')';
-                    gctx.fill(paths[k]);
-                }
+            // Static deletes random pixels from the shadows, in a new spot every frame
+            if (drew && noisePattern) {
+                const jumpX = Math.floor(Math.random() * 128);
+                const jumpY = Math.floor(Math.random() * 128);
+                gctx.globalAlpha = 1;
+                gctx.globalCompositeOperation = 'destination-out';
+                gctx.setTransform(ghostScale, 0, 0, ghostScale, -jumpX * ghostScale, -jumpY * ghostScale);
+                gctx.fillStyle = noisePattern;
+                gctx.fillRect(0, 0, ghostWidth + 128, ghostHeight + 128);
+                gctx.globalCompositeOperation = 'source-over';
             }
         }
 
