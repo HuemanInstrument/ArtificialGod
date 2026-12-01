@@ -48,6 +48,8 @@
             top: 0;
             left: 0;
             image-rendering: pixelated;
+            pointer-events: auto;      /* click the ant area to add an ant */
+            cursor: crosshair;
         }
 
         /* Background canvas */
@@ -198,8 +200,7 @@
             bottom: 0;
             width: var(--panel-w);
             padding: 50px 0 24px;
-            background-color: rgba(0, 0, 0, 0.7);
-            border-right: var(--line);
+            background-color: rgba(0, 0, 0, 0.1);     /* 90% see-through */
             overflow-y: auto;
             overscroll-behavior: contain;
             font-family: Verdana, Tahoma, sans-serif;
@@ -264,28 +265,37 @@
             }
         }
 
+        /* Each entry is its own black bubble with beveled edges, inset so the page shows around it */
         .contents-list {
             list-style: none;
-            border-top: var(--line);
+            padding: 4px 12px 0;
         }
 
         .contents-list li {
-            border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+            margin-bottom: 10px;
         }
 
         .contents-list a {
             display: block;
-            padding: 9px 14px 10px;
+            padding: 10px 16px 11px;
             color: #fff;
             text-decoration: none;
+            border-radius: 14px;
+            background: linear-gradient(to bottom, rgba(26, 26, 26, 0.95), rgba(0, 0, 0, 0.95) 60%);
+            box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.22),
+                        inset -1px -1px 0 rgba(255, 255, 255, 0.06),
+                        0 3px 10px rgba(0, 0, 0, 0.55);
         }
 
         .contents-list a:hover {
-            background-color: rgba(255, 255, 255, 0.07);
+            background: linear-gradient(to bottom, rgba(40, 40, 40, 0.95), rgba(6, 6, 6, 0.95) 60%);
         }
 
         .contents-list li.current a {
-            background-color: rgba(255, 255, 255, 0.13);
+            background: linear-gradient(to bottom, rgba(56, 56, 56, 0.95), rgba(12, 12, 12, 0.95) 60%);
+            box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45),
+                        inset -1px -1px 0 rgba(255, 255, 255, 0.12),
+                        0 3px 10px rgba(0, 0, 0, 0.55);
         }
 
         .c-num {
@@ -379,7 +389,6 @@
             .contents-panel {
                 bottom: var(--phone-player-h);
                 width: min(92vw, var(--panel-w));
-                border-bottom: var(--line);
             }
         }
     </style>
@@ -580,13 +589,28 @@
         }
 
         function drawAnt() {
-            const ant = ants[0];
-            if (!ant) return;
-            langtonsCtx.fillStyle = 'white';
-            langtonsCtx.fillRect(ant.x * cellSize - 2, ant.y * cellSize - 2, cellSize + 4, cellSize + 4);
-            langtonsCtx.fillStyle = '#ff0000';
-            langtonsCtx.fillRect(ant.x * cellSize - 1, ant.y * cellSize - 1, cellSize + 2, cellSize + 2);
+            for (const ant of ants) {
+                langtonsCtx.fillStyle = 'white';
+                langtonsCtx.fillRect(ant.x * cellSize - 2, ant.y * cellSize - 2, cellSize + 4, cellSize + 4);
+                langtonsCtx.fillStyle = '#ff0000';
+                langtonsCtx.fillRect(ant.x * cellSize - 1, ant.y * cellSize - 1, cellSize + 2, cellSize + 2);
+            }
         }
+
+        // Click anywhere on the ant area to drop in a new ant where you clicked
+        const MAX_ANTS = 300;
+        langtonsCanvas.addEventListener('click', (event) => {
+            const rect = langtonsCanvas.getBoundingClientRect();
+            const x = Math.floor((event.clientX - rect.left) / cellSize);
+            const y = Math.floor((event.clientY - rect.top) / cellSize);
+            if (x < 0 || y < 0 || x >= gridWidth || y >= gridHeight) return;
+            if (ants.length >= MAX_ANTS) {
+                const oldest = ants.splice(1, 1)[0];   // the first ant always stays
+                redrawAround(oldest.x, oldest.y);
+            }
+            ants.push({ x: x, y: y, direction: Math.floor(Math.random() * 4) });
+            drawAnt();
+        });
 
         function updateLangtonsAnt() {
             ants.forEach(ant => {
@@ -1331,15 +1355,15 @@
         // ========================================
         // TEXT PARTICLE EFFECT
         // The lenses that warp the background also act on the text. Every letter inside a
-        // lens throws off jittery particles in the shape of that letter, more of them the
-        // closer the letter is to the lens's center. The lenses themselves aren't drawn here.
+        // lens gets jittery static along its own edges, more of it the closer the letter is
+        // to the lens's center. The lenses themselves aren't drawn here.
         // ========================================
         const ghostCanvas = document.getElementById('ghostCanvas');
         const gctx = ghostCanvas.getContext('2d');
-        const PARTICLES_PER_LETTER = 9;              // particles per letter at a lens's center
-        const PARTICLE_JITTER = 3.5;                 // how far particles jump around their letter, in pixels
-        const PARTICLE_PUSH = 5;                     // extra push away from the lens's center, in pixels
-        const PARTICLE_ALPHAS = [0.25, 0.5, 0.85];   // particle brightness levels
+        const PARTICLES_PER_LETTER = 7;              // particles per letter at a lens's center
+        const PARTICLE_JITTER = 1.5;                 // how far particles stray from their letter's edge, in pixels
+        const PARTICLE_PUSH = 2;                     // extra push away from the lens's center, in pixels
+        const PARTICLE_ALPHAS = [0.12, 0.25, 0.42];  // particle brightness levels (half of before)
         const PARTICLE_MIN = 0.06;                   // letters with less lens strength than this get none
         const MEASURE_BUDGET_MS = 5;
 
@@ -1368,7 +1392,7 @@
             measureJobs.delete(el);
         }
 
-        // Draws a letter once off screen and keeps up to 60 points that land on its shape
+        // Draws a letter once off screen and keeps up to 60 points along the outline of its shape
         function glyphPoints(font, ch) {
             const key = font + '|' + ch;
             let points = glyphCache.get(key);
@@ -1385,10 +1409,14 @@
             glyphCtx.fillStyle = '#fff';
             glyphCtx.fillText(ch, 2, height / 2);
             const data = glyphCtx.getImageData(0, 0, width, height).data;
+            const inside = (x, y) => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] > 110;
             const found = [];
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
-                    if (data[(y * width + x) * 4 + 3] > 110) found.push(x - 2, y - height / 2);
+                    if (!inside(x, y)) continue;
+                    // Only the outline, so the static hugs the letter's edges
+                    if (inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1)) continue;
+                    found.push(x - 2, y - height / 2);
                 }
             }
             const count = found.length / 2;
@@ -1582,17 +1610,17 @@
                     const length = Math.hypot(pushX, pushY) || 1;
                     const nx = pushX / length;
                     const ny = pushY / length;
-                    const reach = PARTICLE_JITTER * (0.4 + strength);
+                    const reach = PARTICLE_JITTER * (0.5 + strength);
                     const count = Math.floor(strength * PARTICLES_PER_LETTER * letter.a + Math.random());
                     for (let c = 0; c < count; c++) {
-                        // Start on the letter's shape, then jump off it in a random direction
+                        // Start on the letter's outline, then step just off it in a random direction
                         const p = ((Math.random() * pointCount) | 0) * 2;
                         const angle = Math.random() * 6.2832;
-                        const distance = 1 + Math.random() * reach;
+                        const distance = 0.5 + Math.random() * reach;
                         const push = Math.random() * PARTICLE_PUSH * strength;
                         const x = cx + glyph[p] + Math.cos(angle) * distance + nx * push;
                         const y = cy + glyph[p + 1] + Math.sin(angle) * distance + ny * push;
-                        const size = Math.random() < 0.25 ? 2 : 1;
+                        const size = Math.random() < 0.1 ? 2 : 1;
                         const level = Math.min(PARTICLE_ALPHAS.length - 1, (Math.random() * PARTICLE_ALPHAS.length * (0.4 + 0.6 * strength)) | 0);
                         paths[level].rect(x, y, size, size);
                         drew = true;
