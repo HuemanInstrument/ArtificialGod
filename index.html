@@ -20,7 +20,7 @@
             --gap: 16px;
             --line: 1px solid #fff;     /* the thin white pencil lines */
             --header-space: 140px;      /* space above the first post, set by the script from the title size */
-            --bubble-alpha: 0.15;       /* contents bubbles: black at 15%, so 85% see-through */
+            --bubble-alpha: 0.17;       /* contents bubbles: black at 17%, so 83% see-through */
         }
 
         body {
@@ -96,7 +96,8 @@
             position: relative;
             margin-bottom: 28px;
             padding: 20px 20px 10px;
-            background-color: rgba(0, 0, 0, 0.88);
+            background-color: rgba(0, 0, 0, 0.78);
+            border-radius: 16px;
             scroll-margin-top: 56px;
         }
 
@@ -155,6 +156,41 @@
             width: 100%;
             height: 100%;
             border: 0;
+        }
+
+        /* The little bar on top of the video: hides the video and stops the music, or brings them back */
+        .music-bar {
+            position: fixed;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+            height: 22px;
+            padding: 0 12px;
+            background-color: rgba(0, 0, 0, 0.8);
+            border: 0;
+            color: #fff;
+            font-family: Verdana, Tahoma, sans-serif;
+            font-size: 10px;
+            letter-spacing: 3px;
+            cursor: pointer;
+            z-index: 1850;
+        }
+
+        .music-bar svg {
+            width: 10px;
+            height: 10px;
+            transition: transform 0.25s;
+        }
+
+        body.player-hidden .music-bar svg {
+            transform: rotate(180deg);
+        }
+
+        /* Hidden video: the music is paused, and the player stays loaded off view */
+        body.player-hidden .audio-player {
+            visibility: hidden;
+            pointer-events: none;
         }
 
         /* Contents arrow with the word CONTENTS next to it, always at the top left */
@@ -297,7 +333,7 @@
         }
 
         .contents-list li.current a {
-            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.25));   /* the post you're on: 40% */
+            background-color: rgba(0, 0, 0, calc(var(--bubble-alpha) + 0.25));   /* the post you're on: 42% */
         }
 
         .c-num {
@@ -368,6 +404,16 @@
                 width: var(--player-w);
                 height: var(--player-h);
             }
+
+            .music-bar {
+                right: var(--gap);
+                width: var(--player-w);
+                bottom: calc(var(--gap) + var(--player-h));
+            }
+
+            body.player-hidden .music-bar {
+                bottom: var(--gap);
+            }
         }
 
         /* Phone: video along the bottom, contents behind the arrow */
@@ -379,8 +425,26 @@
                 height: var(--phone-player-h);
             }
 
+            .music-bar {
+                left: 0;
+                right: 0;
+                bottom: var(--phone-player-h);
+            }
+
+            body.player-hidden .music-bar {
+                bottom: 0;
+            }
+
             .container {
-                padding-bottom: calc(var(--phone-player-h) + 40px);
+                padding-bottom: calc(var(--phone-player-h) + 62px);
+            }
+
+            body.player-hidden .container {
+                padding-bottom: 62px;
+            }
+
+            body.player-hidden .contents-panel {
+                bottom: 22px;
             }
 
             .post {
@@ -388,7 +452,7 @@
             }
 
             .contents-panel {
-                bottom: var(--phone-player-h);
+                bottom: calc(var(--phone-player-h) + 22px);
                 width: min(92vw, var(--panel-w));
             }
         }
@@ -430,6 +494,11 @@
     <div class="audio-player" id="playerBox">
         <div id="ytPlayer"></div>
     </div>
+
+    <button class="music-bar" id="musicBar" aria-controls="playerBox" aria-expanded="true">
+        <span class="music-bar-label">HIDE</span>
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3 L5 7 L9 3" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="square"/></svg>
+    </button>
 
     <script>
         // ========================================
@@ -690,6 +759,283 @@
         const BG_MAX_LENSES = 5;     // was 3
         const BG_LENS_GAP = 120;     // frames between new lenses (was 180)
 
+        // ========================================
+        // BACKGROUND SHADOWS
+        // Each square of the checkerboard casts a staticky shadow of its own color, a bit grayer,
+        // pushed away from the center of any bubble it's inside, the same way the text does.
+        // A shadow only shows where it lands on a square of the other color, so each red square
+        // gets a grayer red band outside the edges that face away from the bubble, and a grayer
+        // blue band inside the edges that face toward it. The post boxes cast a staticky black
+        // shadow the same way.
+        // ========================================
+        const BG_SHADOW_OFFSET = 6;                  // longest shadow a square casts, in pixels
+        const BG_SHADOW_RED = [22, 8, 12];           // shadow of the red squares: a grayer red
+        const BG_SHADOW_BLUE = [8, 9, 30];           // shadow of the blue squares: a grayer blue
+        const BOX_SHADOW_OFFSET = 8;                 // longest shadow a post box casts, in pixels
+        const BOX_SHADOW_ALPHA = 0.78;               // the same black as the post boxes
+        const BOX_SHADOW_STEP = 16;                  // the box edges are handled in pieces this long
+        const BG_STATIC_DENSITY = 0.5;               // share of the shadow pixels the static deletes
+        const SHADOW_LEVELS = 5;                     // how many strength steps the shadows fade through
+        const BG_SHADOW_MIN = 0.2;                   // squares with less bubble strength than this cast nothing
+        const BAND_REDRAW_FRAMES = 3;                // the square shadows are redrawn every 3 frames (20 times a second)
+
+        // The square shadows are drawn into two layers that are reused between redraws:
+        // the grayer red bands go under the squares, the grayer blue bands over them
+        const outerBandCanvas = document.createElement('canvas');
+        const outerBandCtx = outerBandCanvas.getContext('2d');
+        const innerBandCanvas = document.createElement('canvas');
+        const innerBandCtx = innerBandCanvas.getContext('2d');
+        let bandFrame = 0;
+        let bandsReady = false;
+
+        // A square of static in one color: the pixels the static deletes are left empty
+        function makeStaticTile(rgb, targetCtx) {
+            const tile = document.createElement('canvas');
+            tile.width = 128;
+            tile.height = 128;
+            const tileCtx = tile.getContext('2d');
+            const image = tileCtx.createImageData(128, 128);
+            for (let i = 0; i < 128 * 128; i++) {
+                if (Math.random() < BG_STATIC_DENSITY) continue;
+                image.data[i * 4] = rgb[0];
+                image.data[i * 4 + 1] = rgb[1];
+                image.data[i * 4 + 2] = rgb[2];
+                image.data[i * 4 + 3] = 255;
+            }
+            tileCtx.putImageData(image, 0, 0);
+            return targetCtx.createPattern(tile, 'repeat');
+        }
+
+        const redStatic = makeStaticTile(BG_SHADOW_RED, outerBandCtx);
+        const blueStatic = makeStaticTile(BG_SHADOW_BLUE, innerBandCtx);
+        const boxStatic = makeStaticTile([0, 0, 0], ctx);
+        let boxShadowTargets = [];      // the post boxes, filled in once the posts load
+        let outerBandPaths = [];        // grayer red bands, one path per strength step
+        let innerBandPaths = [];        // grayer blue bands, one path per strength step
+        const lensPush = { strength: 0, x: 0, y: 0 };
+        const quadPoints = [null, null, null, null];
+        const edgeFacing = new Float64Array(4);
+        const chainPoints = [];
+
+        // How strongly the bubbles reach a point, and which way they push its shadow:
+        // away from each bubble's center, longer farther out, fading at the bubble's edge
+        function lensPushAt(px, py, maxOffset) {
+            let strength = 0;
+            let awayX = 0;
+            let awayY = 0;
+            for (let n = 0; n < lenses.length; n++) {
+                const lens = lenses[n];
+                const dx = px - lens.x;
+                const dy = py - lens.y;
+                const r = lens.radius;
+                const d2 = dx * dx + dy * dy;
+                if (d2 >= r * r) continue;
+                const out = Math.sqrt(d2) / r;
+                const u = 1 - out * out;
+                strength += u;
+                awayX += (dx / r) * u;
+                awayY += (dy / r) * u;
+            }
+            lensPush.strength = strength;
+            lensPush.x = strength > 0 ? (awayX / strength) * maxOffset : 0;
+            lensPush.y = strength > 0 ? (awayY / strength) * maxOffset : 0;
+            return lensPush;
+        }
+
+        function shadowLevel(strength) {
+            if (strength < 0.05) return -1;
+            return Math.min(SHADOW_LEVELS, Math.ceil(Math.min(1, strength) * SHADOW_LEVELS)) - 1;
+        }
+
+        function startBackgroundShadows() {
+            outerBandPaths = [];
+            innerBandPaths = [];
+            for (let k = 0; k < SHADOW_LEVELS; k++) {
+                outerBandPaths.push(new Path2D());
+                innerBandPaths.push(new Path2D());
+            }
+        }
+
+        // The band swept by the run of edges facing one way (sign 1: away from the bubble,
+        // sign -1: toward it) when the square slides by (dx, dy)
+        function addSweptBand(path, sign, dx, dy) {
+            let start = -1;
+            for (let k = 0; k < 4; k++) {
+                if (sign * edgeFacing[k] > 0 && sign * edgeFacing[(k + 3) % 4] <= 0) {
+                    start = k;
+                    break;
+                }
+            }
+            if (start < 0) return;
+            chainPoints.length = 0;
+            chainPoints.push(quadPoints[start]);
+            let k = start;
+            while (sign * edgeFacing[k] > 0 && chainPoints.length < 5) {
+                k = (k + 1) % 4;
+                chainPoints.push(quadPoints[k]);
+            }
+            path.moveTo(chainPoints[0].x, chainPoints[0].y);
+            for (let c = 1; c < chainPoints.length; c++) {
+                path.lineTo(chainPoints[c].x, chainPoints[c].y);
+            }
+            for (let c = chainPoints.length - 1; c >= 0; c--) {
+                path.lineTo(chainPoints[c].x + dx, chainPoints[c].y + dy);
+            }
+            path.closePath();
+        }
+
+        function addSquareShadow(p1, p2, p3, p4, isRed) {
+            // Working from the red squares covers the blue ones too: a blue square's shadow
+            // is the grayer blue band that lands inside its red neighbor
+            if (!isRed || lenses.length === 0) return;
+            const cx = (p1.x + p2.x + p3.x + p4.x) / 4;
+            const cy = (p1.y + p2.y + p3.y + p4.y) / 4;
+            if (cx < -gridSize || cy < -gridSize || cx > canvas.width + gridSize || cy > canvas.height + gridSize) return;
+            const push = lensPushAt(cx, cy, BG_SHADOW_OFFSET);
+            if (push.strength < BG_SHADOW_MIN) return;
+            const level = shadowLevel(push.strength);
+            if (level < 0) return;
+            const dx = push.x;
+            const dy = push.y;
+            if (dx * dx + dy * dy < 0.25) return;
+            quadPoints[0] = p1;
+            quadPoints[1] = p2;
+            quadPoints[2] = p3;
+            quadPoints[3] = p4;
+            for (let k = 0; k < 4; k++) {
+                const a = quadPoints[k];
+                const b = quadPoints[(k + 1) % 4];
+                // Positive when this edge faces the way the shadow is pushed
+                edgeFacing[k] = (b.y - a.y) * dx - (b.x - a.x) * dy;
+            }
+            addSweptBand(outerBandPaths[level], 1, dx, dy);
+            addSweptBand(innerBandPaths[level], -1, dx, dy);
+        }
+
+        // Each post box's shadow is built from short pieces along its edges, so every piece
+        // can point away from whichever bubble is near that part of the box
+        function drawBoxShadows() {
+            if (boxShadowTargets.length === 0 || lenses.length === 0) return;
+            const height = canvas.height;
+            const paths = [];
+            for (let k = 0; k < SHADOW_LEVELS; k++) paths.push(new Path2D());
+            let any = false;
+            for (const el of boxShadowTargets) {
+                const r = el.getBoundingClientRect();
+                if (r.bottom < -BOX_SHADOW_OFFSET || r.top > height + BOX_SHADOW_OFFSET) continue;
+
+                // Left and right edges
+                const yStart = Math.max(r.top, -BOX_SHADOW_STEP);
+                const yEnd = Math.min(r.bottom, height + BOX_SHADOW_STEP);
+                for (let y = yStart; y < yEnd; y += BOX_SHADOW_STEP) {
+                    const h = Math.min(BOX_SHADOW_STEP, yEnd - y);
+                    const my = y + h / 2;
+                    let p = lensPushAt(r.left, my, BOX_SHADOW_OFFSET);
+                    let level = shadowLevel(p.strength);
+                    if (level >= 0 && p.x < -0.5) {
+                        paths[level].rect(r.left + p.x, y + p.y, -p.x, h);
+                        any = true;
+                    }
+                    p = lensPushAt(r.right, my, BOX_SHADOW_OFFSET);
+                    level = shadowLevel(p.strength);
+                    if (level >= 0 && p.x > 0.5) {
+                        paths[level].rect(r.right, y + p.y, p.x, h);
+                        any = true;
+                    }
+                }
+
+                // Top and bottom edges
+                const topOnScreen = r.top > -BOX_SHADOW_OFFSET && r.top < height + BOX_SHADOW_OFFSET;
+                const bottomOnScreen = r.bottom > -BOX_SHADOW_OFFSET && r.bottom < height + BOX_SHADOW_OFFSET;
+                if (!topOnScreen && !bottomOnScreen) continue;
+                for (let x = r.left; x < r.right; x += BOX_SHADOW_STEP) {
+                    const w = Math.min(BOX_SHADOW_STEP, r.right - x);
+                    const mx = x + w / 2;
+                    if (topOnScreen) {
+                        const p = lensPushAt(mx, r.top, BOX_SHADOW_OFFSET);
+                        const level = shadowLevel(p.strength);
+                        if (level >= 0 && p.y < -0.5) {
+                            paths[level].rect(x + p.x, r.top + p.y, w, -p.y);
+                            any = true;
+                        }
+                    }
+                    if (bottomOnScreen) {
+                        const p = lensPushAt(mx, r.bottom, BOX_SHADOW_OFFSET);
+                        const level = shadowLevel(p.strength);
+                        if (level >= 0 && p.y > 0.5) {
+                            paths[level].rect(x + p.x, r.bottom, w, p.y);
+                            any = true;
+                        }
+                    }
+                }
+            }
+            if (!any) return;
+            moveStatic(boxStatic);
+            ctx.fillStyle = boxStatic;
+            for (let k = 0; k < SHADOW_LEVELS; k++) {
+                ctx.globalAlpha = BOX_SHADOW_ALPHA * (k + 1) / SHADOW_LEVELS;
+                ctx.fill(paths[k]);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        // Moves a static pattern to a new random spot
+        function moveStatic(pattern) {
+            if (!pattern || !pattern.setTransform) return;
+            pattern.setTransform(new DOMMatrix([1, 0, 0, 1, Math.floor(Math.random() * 128), Math.floor(Math.random() * 128)]));
+        }
+
+        // Rebuilds the square shadows from where the squares are right now. The work is split
+        // over two frames so no single frame stutters: the grayer red layer first, then the
+        // grayer blue layer from the same shapes on the next frame.
+        function rebuildOuterBands() {
+            outerBandCtx.clearRect(0, 0, outerBandCanvas.width, outerBandCanvas.height);
+            startBackgroundShadows();
+            if (lenses.length > 0) {
+                const offsetSquares = Math.floor(scrollOffset / gridSize);
+                for (let i = 0; i < cols; i++) {
+                    for (let j = 0; j < rows; j++) {
+                        if (((i + j + offsetSquares * 2) % 2) !== 0) continue;
+                        addSquareShadow(vertices[i][j], vertices[i + 1][j], vertices[i + 1][j + 1], vertices[i][j + 1], true);
+                    }
+                }
+            }
+            moveStatic(redStatic);
+            outerBandCtx.fillStyle = redStatic;
+            for (let k = 0; k < SHADOW_LEVELS; k++) {
+                outerBandCtx.globalAlpha = (k + 1) / SHADOW_LEVELS;
+                outerBandCtx.fill(outerBandPaths[k]);
+            }
+            outerBandCtx.globalAlpha = 1;
+            bandsReady = true;
+        }
+
+        function rebuildInnerBands() {
+            innerBandCtx.clearRect(0, 0, innerBandCanvas.width, innerBandCanvas.height);
+            moveStatic(blueStatic);
+            innerBandCtx.fillStyle = blueStatic;
+            for (let k = 0; k < SHADOW_LEVELS; k++) {
+                innerBandCtx.globalAlpha = (k + 1) / SHADOW_LEVELS;
+                innerBandCtx.fill(innerBandPaths[k]);
+            }
+            innerBandCtx.globalAlpha = 1;
+        }
+
+        // The grayer red bands, drawn before the red squares so the squares cover any part
+        // that lands on them
+        function drawOuterSquareShadows() {
+            const phase = bandFrame % BAND_REDRAW_FRAMES;
+            if (phase === 0) rebuildOuterBands();
+            else if (phase === 1) rebuildInnerBands();
+            bandFrame++;
+            if (bandsReady) ctx.drawImage(outerBandCanvas, 0, 0);
+        }
+
+        // The grayer blue bands, drawn over the red squares
+        function drawInnerSquareShadows() {
+            if (bandsReady) ctx.drawImage(innerBandCanvas, 0, 0);
+        }
+
         let vertices = [];
         let lenses = [];
         let gridSize = 25;
@@ -702,6 +1048,11 @@
             // Match the canvas to its real size on screen, which doesn't include the scrollbar
             canvas.width = canvas.clientWidth || window.innerWidth;
             canvas.height = canvas.clientHeight || window.innerHeight;
+            outerBandCanvas.width = canvas.width;
+            outerBandCanvas.height = canvas.height;
+            innerBandCanvas.width = canvas.width;
+            innerBandCanvas.height = canvas.height;
+            bandFrame = 0;
 
             cols = Math.ceil(canvas.width / gridSize) + 4;
             rows = Math.ceil(canvas.height / gridSize) + 4;
@@ -786,6 +1137,8 @@
             ctx.fillStyle = BG_BASE_COLOR;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+            drawOuterSquareShadows();
+
             for (let i = 0; i < cols; i++) {
                 for (let j = 0; j < rows; j++) {
                     const p1 = vertices[i][j];
@@ -808,6 +1161,9 @@
                     }
                 }
             }
+
+            drawInnerSquareShadows();
+            drawBoxShadows();
 
             lenses = lenses.filter(lens => lens.update());
 
@@ -1094,7 +1450,13 @@
 
         function readingLineY() {
             if (isWide()) return window.innerHeight / 2;
-            return (window.innerHeight - playerBox.offsetHeight) / 2;
+            return (window.innerHeight - bottomCover()) / 2;
+        }
+
+        // On a phone, how much of the bottom of the screen the video and its bar cover
+        function bottomCover() {
+            if (isWide()) return 0;
+            return (playerHidden ? 0 : playerBox.offsetHeight) + musicBar.offsetHeight;
         }
 
         function findPostAtLine() {
@@ -1160,6 +1522,7 @@
             postsReady = true;
             createPlayerIfReady();
 
+            boxShadowTargets = postEls;
             registerGhostBlocks();
             startCounters();
         }
@@ -1189,7 +1552,7 @@
                 height: '100%',
                 videoId: currentVideoId,
                 playerVars: {
-                    autoplay: 1,
+                    autoplay: musicWanted ? 1 : 0,
                     mute: 1,          // browsers only let a video start by itself if it starts muted
                     controls: 1,
                     playsinline: 1,
@@ -1206,7 +1569,7 @@
                         }
                         if (currentVideoId !== playerVideoId) {
                             applySong();
-                        } else {
+                        } else if (musicWanted) {
                             player.playVideo();
                         }
                     },
@@ -1266,6 +1629,34 @@
         }
 
         soundEvents.forEach(type => window.addEventListener(type, turnSoundOn, true));
+
+        // The bar on top of the video hides the video and stops the music, or brings both back
+        const musicBar = document.getElementById('musicBar');
+        const musicBarLabel = musicBar.querySelector('.music-bar-label');
+        let playerHidden = false;
+
+        function setPlayerHidden(hidden) {
+            playerHidden = hidden;
+            document.body.classList.toggle('player-hidden', hidden);
+            musicBar.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+            musicBarLabel.textContent = hidden ? 'MUSIC' : 'HIDE';
+            if (hidden) {
+                musicWanted = false;
+                if (playerReady) player.pauseVideo();
+            } else {
+                musicWanted = true;
+                if (playerReady) {
+                    if (soundOn) {
+                        player.unMute();
+                        player.setVolume(100);
+                    }
+                    player.playVideo();
+                }
+            }
+            queueScrollCheck();
+        }
+
+        musicBar.addEventListener('click', () => setPlayerHidden(!playerHidden));
 
         const youtubeScript = document.createElement('script');
         youtubeScript.src = 'https://www.youtube.com/iframe_api';
@@ -1632,7 +2023,7 @@
             const panelOpen = isPanelOpen();
             const wide = isWide();
             const panelRect = panelOpen ? contentsPanel.getBoundingClientRect() : null;
-            const readingBottom = wide ? ghostHeight : ghostHeight - playerBox.offsetHeight;
+            const readingBottom = ghostHeight - bottomCover();
             let lastFont = '';
             let drew = false;
 
