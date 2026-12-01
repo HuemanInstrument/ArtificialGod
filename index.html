@@ -527,8 +527,8 @@
 </head>
 <body>
     <script>
-        // Contents panel starts open on a computer and closed on a phone
-        document.body.classList.toggle('panel-open', window.matchMedia('(min-width: 1160px)').matches);
+        // Contents panel starts closed on a computer and on a phone
+        document.body.classList.remove('panel-open');
         // On a computer with a mouse, the page draws its own scrollbar
         document.documentElement.classList.toggle('custom-scrollbar', window.matchMedia('(min-width: 1160px) and (pointer: fine)').matches);
     </script>
@@ -602,8 +602,8 @@
 
         contentsToggle.addEventListener('click', () => setPanelOpen(!isPanelOpen()));
 
-        // Going between computer and phone sizes puts the panel back to that size's default
-        WIDE_QUERY.addEventListener('change', () => setPanelOpen(isWide()));
+        // Going between computer and phone sizes closes the panel, the same as when the page loads
+        WIDE_QUERY.addEventListener('change', () => setPanelOpen(false));
 
         // On a phone, tapping outside the open panel closes it
         document.addEventListener('pointerdown', (event) => {
