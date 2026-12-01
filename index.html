@@ -2115,12 +2115,13 @@
 
         // ========================================
         // EDGE EFFECT
-        // The post boxes, the contents bubbles, the music bar, the video and the page scrollbar
-        // always carry the same staticky white shadow as the title, running all the time: pushed
-        // away from the nearest background bubble, wider when that bubble is farther away. On the
-        // boxes, the bubbles and the bar it sits inside their edges. Around the video it sits just
-        // outside, because nothing may be drawn over the video. The static pass at the end of each
-        // frame deletes half of its pixels, the same as everywhere else.
+        // The music bar, the video and the page scrollbar always carry the same staticky white
+        // shadow as the title, running all the time: pushed away from the nearest background
+        // bubble, wider when that bubble is farther away. On the bar it sits inside the edges.
+        // Around the video it sits just outside, because nothing may be drawn over the video.
+        // The post boxes and contents bubbles get a thinner ring version (see addInsetRing).
+        // The static pass at the end of each frame deletes half of its pixels, the same as
+        // everywhere else.
         // ========================================
         const EDGE_EFFECT_WIDTH = 6;          // widest the band gets, in pixels (the same as the title's shadow)
         const EDGE_EFFECT_ALPHA = 0.55;       // brightness (the same as the title's shadow)
@@ -2224,27 +2225,122 @@
             return true;
         }
 
+        // The post boxes and the contents bubbles get a thin ring just inside their rounded edges
+        // instead of the bands: it follows the rounded corners and is on all four sides all the
+        // time. At each point its width goes from RING_MIN_WIDTH, where that part of the edge faces
+        // the nearest bubble, up to RING_MAX_WIDTH, where it faces away from a bubble that is far off.
+        const RING_MAX_WIDTH = 3;                           // half of the old 6
+        const RING_MIN_WIDTH = 1;                           // every side always keeps at least this much
+        const POST_RING_ALPHA = EDGE_EFFECT_ALPHA * 0.25;   // 75% less visible than the title's shadow
+        const BUBBLE_RING_ALPHA = EDGE_EFFECT_ALPHA * 0.5;  // 50% less visible than the title's shadow
+        const RING_STEP = 8;                                // spacing of the points along the straight edges
+        const RING_ARC_STEPS = 8;                           // points around each rounded corner
+        const ringOuter = [];
+        const ringInner = [];
+
+        function addRingPoint(x, y, nx, ny) {
+            const p = nearestBubblePush(x, y, RING_MAX_WIDTH);
+            // -1 where this part of the edge faces the nearest bubble, 1 where it faces away
+            const facing = p ? (p.x * nx + p.y * ny) / RING_MAX_WIDTH : 0;
+            const width = RING_MIN_WIDTH + (RING_MAX_WIDTH - RING_MIN_WIDTH) * (facing + 1) / 2;
+            ringOuter.push(x, y);
+            ringInner.push(x - nx * width, y - ny * width);
+        }
+
+        // A straight edge from (x0, y0) to (x1, y1) with outward direction (nx, ny). Only the part
+        // between visibleTop and visibleBottom gets points along it; the rest just keeps its ends.
+        function addRingEdge(x0, y0, x1, y1, nx, ny, visibleTop, visibleBottom) {
+            const length = Math.hypot(x1 - x0, y1 - y0);
+            if (length < 0.5) return;
+            const ux = (x1 - x0) / length;
+            const uy = (y1 - y0) / length;
+            addRingPoint(x0, y0, nx, ny);
+            for (let d = RING_STEP; d < length; d += RING_STEP) {
+                const y = y0 + uy * d;
+                if (y < visibleTop || y > visibleBottom) {
+                    // jump over the part that's off screen
+                    if (uy > 0 && y < visibleTop) { d = Math.max(d, (visibleTop - y0) / uy - RING_STEP); continue; }
+                    if (uy < 0 && y > visibleBottom) { d = Math.max(d, (visibleBottom - y0) / uy - RING_STEP); continue; }
+                    break;
+                }
+                addRingPoint(x0 + ux * d, y, nx, ny);
+            }
+            addRingPoint(x1, y1, nx, ny);
+        }
+
+        function addRingArc(cx, cy, r, a0, a1) {
+            for (let k = 1; k < RING_ARC_STEPS; k++) {
+                const a = a0 + (a1 - a0) * k / RING_ARC_STEPS;
+                const nx = Math.cos(a);
+                const ny = Math.sin(a);
+                addRingPoint(cx + nx * r, cy + ny * r, nx, ny);
+            }
+        }
+
+        function addInsetRing(path, left, top, right, bottom, radius, visibleTop, visibleBottom) {
+            const r = Math.max(0, Math.min(radius, (right - left) / 2, (bottom - top) / 2));
+            ringOuter.length = 0;
+            ringInner.length = 0;
+            addRingEdge(left + r, top, right - r, top, 0, -1, visibleTop, visibleBottom);
+            addRingArc(right - r, top + r, r, -Math.PI / 2, 0);
+            addRingEdge(right, top + r, right, bottom - r, 1, 0, visibleTop, visibleBottom);
+            addRingArc(right - r, bottom - r, r, 0, Math.PI / 2);
+            addRingEdge(right - r, bottom, left + r, bottom, 0, 1, visibleTop, visibleBottom);
+            addRingArc(left + r, bottom - r, r, Math.PI / 2, Math.PI);
+            addRingEdge(left, bottom - r, left, top + r, -1, 0, visibleTop, visibleBottom);
+            addRingArc(left + r, top + r, r, Math.PI, Math.PI * 1.5);
+            if (ringOuter.length < 6) return false;
+            // The outer edge one way and the inner edge back the other way leaves just the ring filled
+            path.moveTo(ringOuter[0], ringOuter[1]);
+            for (let i = 2; i < ringOuter.length; i += 2) path.lineTo(ringOuter[i], ringOuter[i + 1]);
+            path.closePath();
+            const last = ringInner.length - 2;
+            path.moveTo(ringInner[last], ringInner[last + 1]);
+            for (let i = last - 2; i >= 0; i -= 2) path.lineTo(ringInner[i], ringInner[i + 1]);
+            path.closePath();
+            return true;
+        }
+
+        function fillInsetRing(rect, radius, areaLeft, areaTop, areaRight, areaBottom) {
+            if (rect.bottom < areaTop || rect.top > areaBottom || rect.right < areaLeft || rect.left > areaRight) return false;
+            const ring = new Path2D();
+            if (!addInsetRing(ring, rect.left, rect.top, rect.right, rect.bottom, radius, areaTop - RING_STEP, areaBottom + RING_STEP)) return false;
+            gctx.save();
+            const area = new Path2D();
+            area.rect(areaLeft, areaTop, areaRight - areaLeft, areaBottom - areaTop);
+            gctx.clip(area);
+            gctx.fill(ring);
+            gctx.restore();
+            return true;
+        }
+
         function drawEdgeEffects(panelOpen, panelRect, readingBottom) {
             if (lenses.length === 0) return false;
             let drew = false;
             gctx.fillStyle = '#fff';
             gctx.globalAlpha = EDGE_EFFECT_ALPHA;
 
-            // Post boxes, inside their edges, except where the open contents panel is over them
+            // Post boxes: the thin ring inside their rounded edges, except where the open contents
+            // panel is over them
             const areaLeft = panelOpen ? panelRect.right : 0;
+            gctx.globalAlpha = POST_RING_ALPHA;
             for (const el of postEls) {
                 if (!ghostBlocks.has(el)) continue;
-                if (fillInsetBands(el.getBoundingClientRect(), POST_CORNER_RADIUS, areaLeft, 0, ghostWidth, readingBottom)) drew = true;
+                if (fillInsetRing(el.getBoundingClientRect(), POST_CORNER_RADIUS, areaLeft, 0, ghostWidth, readingBottom)) drew = true;
             }
 
-            // Contents bubbles, inside their edges, within the panel
+            // Contents bubbles: the same ring, within the panel
             if (panelOpen) {
+                gctx.globalAlpha = BUBBLE_RING_ALPHA;
                 for (const li of contentsItems.values()) {
                     if (!ghostBlocks.has(li) || !li.firstElementChild) continue;
-                    if (fillInsetBands(li.firstElementChild.getBoundingClientRect(), BUBBLE_CORNER_RADIUS,
+                    if (fillInsetRing(li.firstElementChild.getBoundingClientRect(), BUBBLE_CORNER_RADIUS,
                         panelRect.left, panelRect.top, panelRect.right, panelRect.bottom)) drew = true;
                 }
             }
+
+            // The music bar, the video and the scrollbar keep the full-strength effect
+            gctx.globalAlpha = EDGE_EFFECT_ALPHA;
 
             // The music bar, inside its edges
             if (fillInsetBands(musicBar.getBoundingClientRect(), 0, 0, 0, ghostWidth, ghostHeight)) drew = true;
