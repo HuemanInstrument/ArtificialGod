@@ -620,6 +620,13 @@
         const antShadowCtx = antShadowCanvas.getContext('2d');
 
         const cellSize = 4;                // size of one cell in pixels (same as before)
+
+        // Trail: a cell the ant just changed shows blue for half a second, then half blue and half
+        // white for half a second, then 25% blue and 75% white for half a second, then its normal
+        // color. Cells the ant turns off fade from blue to empty in the same steps.
+        const TRAIL_STEP_MS = 500;
+        const TRAIL_BLUE_SHARES = [1, 0.5, 0.25];
+        const trailCells = new Map();      // cell index -> { changed: time in ms, step: the step last drawn }
         const ANT_STEPS_PER_SECOND = 40;   // was 20 (and 10 before that)
         const TITLE_MAX_FONT = 96;         // biggest the title letters get (was a fixed 32)
         let grid;                          // 1 = white cell, 0 = empty
@@ -713,6 +720,7 @@
                 y: antY,
                 direction: 0
             }];
+            trailCells.clear();
 
             tileCols = Math.ceil(worldWidth / ANT_TILE);
             tileRows = Math.ceil(worldHeight / ANT_TILE);
@@ -742,15 +750,37 @@
         }
 
         function drawCell(x, y) {
-            if (grid[y * gridWidth + x] === 1) {
+            const index = y * gridWidth + x;
+            const on = grid[index] === 1;
+            const trail = trailCells.get(index);
+            langtonsCtx.clearRect(x * cellSize, y * cellSize, cellSize, cellSize);
+            if (trail && trail.step < TRAIL_BLUE_SHARES.length) {
+                const blue = TRAIL_BLUE_SHARES[trail.step];
+                if (on) {
+                    const white = Math.round(255 * (1 - blue));   // blue mixed with white
+                    langtonsCtx.fillStyle = `rgb(${white}, ${white}, 255)`;
+                } else {
+                    langtonsCtx.fillStyle = `rgba(0, 0, 255, ${blue})`;   // blue fading to empty
+                }
+                langtonsCtx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+            } else if (on) {
                 langtonsCtx.fillStyle = 'white';
                 langtonsCtx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
-            } else {
-                langtonsCtx.clearRect(x * cellSize, y * cellSize, cellSize, cellSize);
             }
         }
 
-        // The ant marker spills 2px onto the cells around it, so those get redrawn when it moves
+        // Moves each fading cell to its next step when its half second is up
+        function updateTrail(now) {
+            for (const [index, trail] of trailCells) {
+                const step = Math.min(TRAIL_BLUE_SHARES.length, Math.floor((now - trail.changed) / TRAIL_STEP_MS));
+                if (step === trail.step) continue;
+                trail.step = step;
+                drawCell(index % gridWidth, Math.floor(index / gridWidth));
+                if (step >= TRAIL_BLUE_SHARES.length) trailCells.delete(index);
+            }
+        }
+
+        // The ant marker spills 1px onto the cells around it, so those get redrawn when it moves
         function redrawAround(cx, cy) {
             for (let dy = -1; dy <= 1; dy++) {
                 for (let dx = -1; dx <= 1; dx++) {
@@ -762,10 +792,8 @@
         }
 
         function drawAnt() {
+            langtonsCtx.fillStyle = '#ff0000';
             for (const ant of ants) {
-                langtonsCtx.fillStyle = 'white';
-                langtonsCtx.fillRect(ant.x * cellSize - 2, ant.y * cellSize - 2, cellSize + 4, cellSize + 4);
-                langtonsCtx.fillStyle = '#ff0000';
                 langtonsCtx.fillRect(ant.x * cellSize - 1, ant.y * cellSize - 1, cellSize + 2, cellSize + 2);
             }
         }
@@ -786,6 +814,7 @@
         });
 
         function updateLangtonsAnt() {
+            const now = performance.now();
             ants.forEach(ant => {
                 const index = ant.y * gridWidth + ant.x;
                 const currentColor = grid[index];
@@ -798,6 +827,10 @@
 
                 grid[index] = 1 - currentColor;
                 tileCounts[tileIndexOf(ant.x, ant.y)] += currentColor === 0 ? 1 : -1;
+
+                // The cell just changed starts its blue trail (moved to the newest end of the list)
+                trailCells.delete(index);
+                trailCells.set(index, { changed: now, step: 0 });
 
                 const oldX = ant.x;
                 const oldY = ant.y;
@@ -816,6 +849,7 @@
                 redrawAround(oldX, oldY);
             });
 
+            updateTrail(now);
             drawAnt();
         }
 
@@ -2415,6 +2449,8 @@
             let drew = false;
 
             for (const block of ghostBlocks) {
+                // The post text stays clean so it's easy to read (the posts still get the ring)
+                if (block.classList.contains('post')) continue;
                 const inPanel = block.classList.contains('c-item');
                 if (inPanel && !panelOpen) continue;
 
